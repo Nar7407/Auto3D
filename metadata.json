@@ -1,0 +1,6 @@
+{
+  "name": "Atelier Motor — 3D Global Showroom & Driving Simulator",
+  "description": "Interactive 3D global automotive and motorcycle showroom, parametric procedural vehicle encyclopedia, engineering inspector, and alpine snow driving simulator.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
