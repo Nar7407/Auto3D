@@ -7,7 +7,13 @@ import type {
   DriveTelemetry,
   MinimapBlip,
 } from '../../types/vehicle';
-import { getSharedTextures } from '../materials';
+import {
+  createCoastalOceanWater,
+  createUpgradedPropGeometries,
+  DRIVE_ENV_VISUALS,
+  getDrivePbrTextures,
+} from './DriveEnvironmentPBR';
+import { DriveVehicleFX } from './DriveVehicleFX';
 
 export interface SolidCollider {
   x: number;
@@ -62,18 +68,18 @@ export const DRIVE_ENVIRONMENT_PRESETS: Record<DriveEnvironmentId, EnvironmentLi
   race_circuit: {
     id: 'race_circuit',
     label: 'Race Circuit',
-    skyHex: 0x8cc2f0,
-    fogHex: 0xaed4f5,
-    fogDensity: 0.00105,
-    hemiSky: 0xdbeafe,
-    hemiGround: 0x3b6e3f,
-    hemiIntensity: 1.05,
-    sunColor: 0xfff7e6,
-    sunIntensity: 2.35,
+    skyHex: 0x68a6e2,
+    fogHex: DRIVE_ENV_VISUALS.race_circuit.fogHex,
+    fogDensity: DRIVE_ENV_VISUALS.race_circuit.fogDensity,
+    hemiSky: DRIVE_ENV_VISUALS.race_circuit.hemiSky,
+    hemiGround: DRIVE_ENV_VISUALS.race_circuit.hemiGround,
+    hemiIntensity: DRIVE_ENV_VISUALS.race_circuit.hemiIntensity,
+    sunColor: DRIVE_ENV_VISUALS.race_circuit.dirLightColor,
+    sunIntensity: DRIVE_ENV_VISUALS.race_circuit.dirLightIntensity,
     asphaltGrip: 1.24,
     offroadGrip: 0.94,
-    particleHex: 0xe2e8f0,
-    particleOpacity: 0.62,
+    particleHex: 0xd8dee6,
+    particleOpacity: 0.56,
     roadSurfaceLabel: 'FIA RACE ASPHALT',
     offroadSurfaceLabel: 'TRACK RUNOFF',
     isNight: false,
@@ -81,18 +87,18 @@ export const DRIVE_ENVIRONMENT_PRESETS: Record<DriveEnvironmentId, EnvironmentLi
   coastal_highway: {
     id: 'coastal_highway',
     label: 'Coastal Highway',
-    skyHex: 0x7dd3fc,
-    fogHex: 0xbae6fd,
-    fogDensity: 0.0011,
-    hemiSky: 0xe0f2fe,
-    hemiGround: 0x7c8a66,
-    hemiIntensity: 1.15,
-    sunColor: 0xffedd5,
-    sunIntensity: 2.45,
+    skyHex: 0xe89c6c,
+    fogHex: DRIVE_ENV_VISUALS.coastal_highway.fogHex,
+    fogDensity: DRIVE_ENV_VISUALS.coastal_highway.fogDensity,
+    hemiSky: DRIVE_ENV_VISUALS.coastal_highway.hemiSky,
+    hemiGround: DRIVE_ENV_VISUALS.coastal_highway.hemiGround,
+    hemiIntensity: DRIVE_ENV_VISUALS.coastal_highway.hemiIntensity,
+    sunColor: DRIVE_ENV_VISUALS.coastal_highway.dirLightColor,
+    sunIntensity: DRIVE_ENV_VISUALS.coastal_highway.dirLightIntensity,
     asphaltGrip: 1.18,
     offroadGrip: 0.92,
-    particleHex: 0xfef3c7,
-    particleOpacity: 0.65,
+    particleHex: 0xf6dca8,
+    particleOpacity: 0.62,
     roadSurfaceLabel: 'COASTAL TARMAC',
     offroadSurfaceLabel: 'COASTAL SAND',
     isNight: false,
@@ -100,36 +106,36 @@ export const DRIVE_ENVIRONMENT_PRESETS: Record<DriveEnvironmentId, EnvironmentLi
   alpine_snow: {
     id: 'alpine_snow',
     label: 'Alpine Snow',
-    skyHex: 0xcfe0f2,
-    fogHex: 0xcfe0f2,
-    fogDensity: 0.00135,
-    hemiSky: 0xeef6ff,
-    hemiGround: 0x8aa4be,
-    hemiIntensity: 1.15,
-    sunColor: 0xfff4e0,
-    sunIntensity: 2.3,
+    skyHex: 0xa7c2dc,
+    fogHex: DRIVE_ENV_VISUALS.alpine_snow.fogHex,
+    fogDensity: DRIVE_ENV_VISUALS.alpine_snow.fogDensity,
+    hemiSky: DRIVE_ENV_VISUALS.alpine_snow.hemiSky,
+    hemiGround: DRIVE_ENV_VISUALS.alpine_snow.hemiGround,
+    hemiIntensity: DRIVE_ENV_VISUALS.alpine_snow.hemiIntensity,
+    sunColor: DRIVE_ENV_VISUALS.alpine_snow.dirLightColor,
+    sunIntensity: DRIVE_ENV_VISUALS.alpine_snow.dirLightIntensity,
     asphaltGrip: 1.12,
     offroadGrip: 0.84,
     particleHex: 0xffffff,
     particleOpacity: 0.82,
-    roadSurfaceLabel: 'HIGHWAY ASPHALT',
+    roadSurfaceLabel: 'ALPINE ICE TARMAC',
     offroadSurfaceLabel: 'ALPINE SNOW',
     isNight: false,
   },
   desert_dunes: {
     id: 'desert_dunes',
     label: 'Desert Dunes',
-    skyHex: 0xf4c58e,
-    fogHex: 0xefc795,
-    fogDensity: 0.00125,
-    hemiSky: 0xfef3c7,
-    hemiGround: 0xb47945,
-    hemiIntensity: 1.1,
-    sunColor: 0xffdfad,
-    sunIntensity: 2.55,
+    skyHex: 0xd99e6c,
+    fogHex: DRIVE_ENV_VISUALS.desert_dunes.fogHex,
+    fogDensity: DRIVE_ENV_VISUALS.desert_dunes.fogDensity,
+    hemiSky: DRIVE_ENV_VISUALS.desert_dunes.hemiSky,
+    hemiGround: DRIVE_ENV_VISUALS.desert_dunes.hemiGround,
+    hemiIntensity: DRIVE_ENV_VISUALS.desert_dunes.hemiIntensity,
+    sunColor: DRIVE_ENV_VISUALS.desert_dunes.dirLightColor,
+    sunIntensity: DRIVE_ENV_VISUALS.desert_dunes.dirLightIntensity,
     asphaltGrip: 1.15,
     offroadGrip: 0.86,
-    particleHex: 0xe5b982,
+    particleHex: 0xe6bc84,
     particleOpacity: 0.72,
     roadSurfaceLabel: 'DESERT BLACKTOP',
     offroadSurfaceLabel: 'SAND DUNES',
@@ -138,18 +144,18 @@ export const DRIVE_ENVIRONMENT_PRESETS: Record<DriveEnvironmentId, EnvironmentLi
   night_neon_city: {
     id: 'night_neon_city',
     label: 'Night Neon City',
-    skyHex: 0x070a14,
-    fogHex: 0x0c1326,
-    fogDensity: 0.00175,
-    hemiSky: 0x38bdf8,
-    hemiGround: 0x1e1b4b,
-    hemiIntensity: 0.75,
-    sunColor: 0xa5b4fc,
-    sunIntensity: 1.15,
+    skyHex: 0x070c1e,
+    fogHex: DRIVE_ENV_VISUALS.night_neon_city.fogHex,
+    fogDensity: DRIVE_ENV_VISUALS.night_neon_city.fogDensity,
+    hemiSky: DRIVE_ENV_VISUALS.night_neon_city.hemiSky,
+    hemiGround: DRIVE_ENV_VISUALS.night_neon_city.hemiGround,
+    hemiIntensity: DRIVE_ENV_VISUALS.night_neon_city.hemiIntensity,
+    sunColor: DRIVE_ENV_VISUALS.night_neon_city.dirLightColor,
+    sunIntensity: DRIVE_ENV_VISUALS.night_neon_city.dirLightIntensity,
     asphaltGrip: 1.08,
     offroadGrip: 0.98,
-    particleHex: 0x38bdf8,
-    particleOpacity: 0.72,
+    particleHex: 0x7dd3fc,
+    particleOpacity: 0.65,
     roadSurfaceLabel: 'WET NEON EXPRESSWAY',
     offroadSurfaceLabel: 'METRO PLAZA',
     isNight: true,
@@ -244,7 +250,6 @@ export function setTerrainEnvironment(env: DriveEnvironmentId): void {
 
 /**
  * Deterministic, NaN-proof open-world elevation function spanning 6 km x 6 km+.
- * Adapts terrain relief smoothly per environment while keeping spawn plaza & roadbed driveable.
  */
 export function getTerrainHeight(x: number, z: number): number {
   const sx = Number.isFinite(x) ? x : 0;
@@ -255,13 +260,11 @@ export function getTerrainHeight(x: number, z: number): number {
   const hw = getHighwayInfo(sx, sz);
 
   if (activeEnvForTerrain === 'night_neon_city') {
-    // Crisp urban expressway with subtle elevation undulations
     const cityRoll = Math.sin(sx * 0.0025) * Math.cos(sz * 0.0025) * 1.4 * plazaBlend;
     return Number.isFinite(cityRoll) ? cityRoll : 0;
   }
 
   if (activeEnvForTerrain === 'race_circuit') {
-    // Gentle European Grand Prix circuit banking & rolling spectator hills outside runoff
     const hills =
       (Math.sin(sx * 0.0038) * Math.cos(sz * 0.0034) * 9.5 +
         Math.sin(sx * 0.0085 + sz * 0.0065) * 3.2) *
@@ -272,7 +275,6 @@ export function getTerrainHeight(x: number, z: number): number {
   }
 
   if (activeEnvForTerrain === 'coastal_highway') {
-    // Sunlit Pacific coastline: ocean bay drops cleanly to -4.2m on the east (sx > 140)
     const inlandHills =
       (Math.sin(sx * 0.004) * Math.cos(sz * 0.0036) * 14.0 +
         Math.sin(sx * 0.011 + sz * 0.008) * 4.2) *
@@ -288,7 +290,6 @@ export function getTerrainHeight(x: number, z: number): number {
   }
 
   if (activeEnvForTerrain === 'desert_dunes') {
-    // Sweeping wind-sculpted Saharan dunes + distant mesas
     const dunes =
       (Math.sin(sx * 0.006 + Math.sin(sz * 0.004) * 1.8) * 12.5 +
         Math.cos(sz * 0.009 - sx * 0.005) * 5.2 +
@@ -299,7 +300,7 @@ export function getTerrainHeight(x: number, z: number): number {
     return Number.isFinite(h) ? h : 0;
   }
 
-  // Alpine Snow (default alpine relief)
+  // Alpine Snow
   const macroHills =
     Math.sin(sx * 0.0042) * Math.cos(sz * 0.0038) * 16.5 +
     Math.sin(sx * 0.0095 + sz * 0.0072) * 6.4 +
@@ -345,14 +346,14 @@ export interface DriveWorldEnvironment {
   group: THREE.Group;
   colliders: SolidCollider[];
   currentEnv: DriveEnvironmentId;
+  fx: DriveVehicleFX;
   setEnvironment: (envId: DriveEnvironmentId, worldX: number, worldZ: number) => void;
-  updateStreamingWorld: (worldX: number, worldZ: number, timeSec?: number) => void;
+  updateStreamingWorld: (worldX: number, worldZ: number, timeSec?: number, cameraPos?: THREE.Vector3) => void;
   emitParticle: (x: number, y: number, z: number, vx: number, vy: number, vz: number) => void;
   updateParticles: (dt: number) => void;
   dispose: () => void;
 }
 
-// Keep alias exported so any existing imports stay compatible
 export type SnowEnvironment = DriveWorldEnvironment;
 
 interface TerrainChunk {
@@ -360,12 +361,12 @@ interface TerrainChunk {
   cz: number;
   mesh: THREE.Mesh;
   geo: THREE.PlaneGeometry;
-  trunkInst: THREE.InstancedMesh;
-  lowerInst: THREE.InstancedMesh;
-  upperInst: THREE.InstancedMesh;
-  capInst: THREE.InstancedMesh;
-  rockInst: THREE.InstancedMesh;
-  postInst: THREE.InstancedMesh;
+  primaryA: THREE.InstancedMesh; // Trunk / Skyscraper tower / Desert scrub
+  primaryB: THREE.InstancedMesh; // Oak canopy / Alpine boughs / Palm fronds / Skyscraper crown
+  primaryC: THREE.InstancedMesh; // Alpine snow cap (only visible in Alpine Snow)
+  secondaryInst: THREE.InstancedMesh; // Tire barriers / Cliffs / Boulders / Mesas
+  roadsideA: THREE.InstancedMesh; // Guardrails / Streetlamp poles / Track catch-fence posts
+  roadsideB: THREE.InstancedMesh; // Glowing streetlamp heads (Night Neon City)
   colliders: SolidCollider[];
 }
 
@@ -376,11 +377,103 @@ function hash2D(ix: number, iz: number, salt: number): number {
   return ((n ^ (n >>> 16)) >>> 0) / 4294967295;
 }
 
+/**
+ * Builds a high-resolution textured PBR asphalt ribbon geometry for both the 4.05km loop
+ * and the spawn straightaway spur, conforming cleanly to getTerrainHeight(x, z) + 0.036.
+ */
+function buildAsphaltRoadRibbonGeometry(): THREE.BufferGeometry {
+  const halfW = ROAD_HALF_WIDTH + 1.45; // includes FIA apex curbs / highway shoulders
+  const loopSegs = 360;
+  const spurSegs = 80;
+
+  const positions: number[] = [];
+  const uvs: number[] = [];
+  const indices: number[] = [];
+
+  const appendRibbonStrip = (pts: Array<{ x: number; z: number }>, closed: boolean) => {
+    const baseVert = positions.length / 3;
+    let accumDist = 0;
+
+    for (let i = 0; i <= pts.length - (closed ? 0 : 1); i++) {
+      const idx = closed ? i % pts.length : i;
+      const prevIdx = closed ? (idx - 1 + pts.length) % pts.length : Math.max(0, idx - 1);
+      const nextIdx = closed ? (idx + 1) % pts.length : Math.min(pts.length - 1, idx + 1);
+
+      const cur = pts[idx];
+      const prev = pts[prevIdx];
+      const next = pts[nextIdx];
+
+      if (i > 0) {
+        const pPrev = pts[(i - 1) % pts.length];
+        accumDist += Math.hypot(cur.x - pPrev.x, cur.z - pPrev.z);
+      }
+
+      const tx = next.x - prev.x;
+      const tz = next.z - prev.z;
+      const tLen = Math.max(0.0001, Math.hypot(tx, tz));
+      const nx = -tz / tLen;
+      const nz = tx / tLen;
+
+      const lx = cur.x - nx * halfW;
+      const lz = cur.z - nz * halfW;
+      const rx = cur.x + nx * halfW;
+      const rz = cur.z + nz * halfW;
+
+      const ly = getTerrainHeight(lx, lz) + 0.036;
+      const cy = getTerrainHeight(cur.x, cur.z) + 0.048; // subtle road crown camber
+      const ry = getTerrainHeight(rx, rz) + 0.036;
+
+      const vCoord = accumDist / 16.0;
+
+      // 3-vertex cross section (left edge, center crown, right edge)
+      positions.push(lx, ly, lz, cur.x, cy, cur.z, rx, ry, rz);
+      uvs.push(0, vCoord, 0.5, vCoord, 1, vCoord);
+    }
+
+    const segCount = closed ? pts.length : pts.length - 1;
+    for (let i = 0; i < segCount; i++) {
+      const a0 = baseVert + i * 3;
+      const a1 = a0 + 1;
+      const a2 = a0 + 2;
+      const b0 = baseVert + (i + 1) * 3;
+      const b1 = b0 + 1;
+      const b2 = b0 + 2;
+
+      indices.push(a0, b0, a1, a1, b0, b1);
+      indices.push(a1, b1, a2, a2, b1, b2);
+    }
+  };
+
+  // 1. Closed 4.05km circuit/highway loop
+  const loopPts: Array<{ x: number; z: number }> = [];
+  for (let i = 0; i < loopSegs; i++) {
+    const theta = (i / loopSegs) * Math.PI * 2;
+    const r = getHighwayLoopRadius(theta);
+    loopPts.push({ x: Math.cos(theta) * r, z: Math.sin(theta) * r });
+  }
+  appendRibbonStrip(loopPts, true);
+
+  // 2. Spawn straightaway spur
+  const spurPts: Array<{ x: number; z: number }> = [];
+  for (let i = 0; i <= spurSegs; i++) {
+    const z = THREE.MathUtils.lerp(SPAWN_SPUR_Z_MIN, SPAWN_SPUR_Z_MAX, i / spurSegs);
+    spurPts.push({ x: 0, z });
+  }
+  appendRibbonStrip(spurPts, false);
+
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+  geo.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
+  geo.setIndex(indices);
+  geo.computeVertexNormals();
+  return geo;
+}
+
 const CHUNK_SIZE = 600;
 const CHUNK_SEGS = 44;
-const PROPS_PRIMARY_PER_CHUNK = 52;
-const PROPS_SECONDARY_PER_CHUNK = 28;
-const POSTS_PER_CHUNK = 36;
+const PROPS_PRIMARY_PER_CHUNK = 48;
+const PROPS_SECONDARY_PER_CHUNK = 24;
+const ROADSIDE_PER_CHUNK = 38;
 
 export function buildDriveEnvironment(initialEnv: DriveEnvironmentId = 'race_circuit'): DriveWorldEnvironment {
   setTerrainEnvironment(initialEnv);
@@ -389,141 +482,281 @@ export function buildDriveEnvironment(initialEnv: DriveEnvironmentId = 'race_cir
   group.name = 'drive_open_world';
   group.visible = false;
 
-  const tex = getSharedTextures();
+  const pbrTex = getDrivePbrTextures();
+  const propGeos = createUpgradedPropGeometries();
+  const fx = new DriveVehicleFX();
+  group.add(fx.group);
+
+  // High-Res Procedural PBR Terrain Material (swaps diffuse/roughness/bump per biome)
   const terrainMat = new THREE.MeshStandardMaterial({
-    map: tex.snow,
+    map: pbrTex.terrains[initialEnv].map,
+    roughnessMap: pbrTex.terrains[initialEnv].roughnessMap,
+    bumpMap: pbrTex.terrains[initialEnv].bumpMap,
+    bumpScale: 0.22,
     vertexColors: true,
+    roughness: 0.9,
+    metalness: 0.04,
+  });
+
+  // High-Res Procedural PBR Asphalt Road Ribbon Material (swaps textures per biome)
+  const roadMat = new THREE.MeshStandardMaterial({
+    map: pbrTex.roads[initialEnv].map,
+    roughnessMap: pbrTex.roads[initialEnv].roughnessMap,
+    bumpMap: pbrTex.roads[initialEnv].bumpMap,
+    bumpScale: 0.08,
+    roughness: 0.85,
+    metalness: 0.08,
+    polygonOffset: true,
+    polygonOffsetFactor: -1,
+    polygonOffsetUnits: -1,
+  });
+
+  let roadGeo = buildAsphaltRoadRibbonGeometry();
+  const roadMesh = new THREE.Mesh(roadGeo, roadMat);
+  roadMesh.receiveShadow = true;
+  roadMesh.renderOrder = 1;
+  group.add(roadMesh);
+
+  // Animated Reflective Coastal Ocean Water Shader (visible only in coastal_highway)
+  const oceanWater = createCoastalOceanWater();
+  oceanWater.mesh.visible = initialEnv === 'coastal_highway';
+  group.add(oceanWater.mesh);
+
+  // Environment-adapted PBR Prop Materials
+  const primaryAMat = new THREE.MeshStandardMaterial({
+    map: pbrTex.barkMap,
+    bumpMap: pbrTex.barkBump,
+    bumpScale: 0.14,
+    color: 0xffffff,
+    roughness: 0.88,
+    metalness: 0.04,
+  });
+  const skyscraperMat = new THREE.MeshStandardMaterial({
+    map: pbrTex.skyscraperMap,
+    emissiveMap: pbrTex.skyscraperEmissive,
+    emissive: new THREE.Color(0xffffff),
+    emissiveIntensity: 1.35,
+    roughness: 0.22,
+    metalness: 0.65,
+  });
+  const primaryBMat = new THREE.MeshStandardMaterial({
+    color: 0x245932,
     roughness: 0.84,
+    metalness: 0.02,
+    side: THREE.DoubleSide,
+  });
+  const neonCrownMat = new THREE.MeshStandardMaterial({
+    color: 0x22d3ee,
+    emissive: 0x22d3ee,
+    emissiveIntensity: 2.1,
+    roughness: 0.25,
+    metalness: 0.4,
+  });
+  const snowCapMat = new THREE.MeshStandardMaterial({
+    color: 0xf1f5f9,
+    roughness: 0.62,
+    metalness: 0.05,
+  });
+  const secondaryMat = new THREE.MeshStandardMaterial({
+    map: pbrTex.cliffMap,
+    bumpMap: pbrTex.cliffBump,
+    bumpScale: 0.25,
+    color: 0xffffff,
+    roughness: 0.86,
     metalness: 0.06,
   });
-
-  // Sunlit Coastal Ocean Plane (visible only in coastal_highway)
-  const oceanGeo = new THREE.PlaneGeometry(4200, 4200, 1, 1);
-  oceanGeo.rotateX(-Math.PI / 2);
-  const oceanMat = new THREE.MeshPhysicalMaterial({
-    color: 0x0284c7,
-    emissive: 0x075985,
-    emissiveIntensity: 0.22,
-    roughness: 0.16,
-    metalness: 0.25,
-    clearcoat: 1.0,
-    clearcoatRoughness: 0.12,
-    transparent: true,
-    opacity: 0.9,
+  const tireMat = new THREE.MeshStandardMaterial({
+    color: 0x1b1e24,
+    roughness: 0.88,
+    metalness: 0.06,
   });
-  const oceanMesh = new THREE.Mesh(oceanGeo, oceanMat);
-  oceanMesh.position.set(1200, -1.35, 0);
-  oceanMesh.visible = initialEnv === 'coastal_highway';
-  group.add(oceanMesh);
-
-  // Shared instanced prop geometries (dynamically scaled/recolored per environment!)
-  const trunkGeo = new THREE.CylinderGeometry(0.22, 0.34, 2.2, 7);
-  trunkGeo.translate(0, 1.1, 0);
-  const lowerGeo = new THREE.ConeGeometry(1.85, 4.4, 8);
-  lowerGeo.translate(0, 3.2, 0);
-  const upperGeo = new THREE.ConeGeometry(1.30, 3.5, 8);
-  upperGeo.translate(0, 5.5, 0);
-  const capGeo = new THREE.ConeGeometry(0.90, 2.0, 8);
-  capGeo.translate(0, 6.7, 0);
-  const rockGeo = new THREE.DodecahedronGeometry(1.25, 0);
-  const postGeo = new THREE.BoxGeometry(0.28, 1.45, 0.28);
-  postGeo.translate(0, 0.725, 0);
-
-  // Building/Grandstand tower geometry reused in race_circuit (grandstands/tire stacks) & night_neon_city (skyscrapers)
-  const towerGeo = new THREE.BoxGeometry(1, 1, 1);
-  towerGeo.translate(0, 0.5, 0);
-
-  const trunkMat = new THREE.MeshStandardMaterial({ color: 0x4a3525, roughness: 0.9 });
-  const foliageMat = new THREE.MeshStandardMaterial({ color: 0x1b4332, roughness: 0.82 });
-  const capMat = new THREE.MeshStandardMaterial({ color: 0xf1f5f9, roughness: 0.75 });
-  const rockMat = new THREE.MeshStandardMaterial({ color: 0x6b7a8a, roughness: 0.88, metalness: 0.08 });
-  const postMat = new THREE.MeshStandardMaterial({
-    color: 0xf97316,
-    emissive: 0x7c2d12,
-    emissiveIntensity: 0.3,
-    roughness: 0.35,
+  const roadsideAMat = new THREE.MeshStandardMaterial({
+    color: 0x94a3b8,
+    roughness: 0.42,
+    metalness: 0.72,
+  });
+  const lampHeadMat = new THREE.MeshStandardMaterial({
+    color: 0xe0f2fe,
+    emissive: 0x38bdf8,
+    emissiveIntensity: 2.6,
+    roughness: 0.2,
   });
 
   const fixedColliders: SolidCollider[] = [];
-  const disposableGeos: THREE.BufferGeometry[] = [
-    oceanGeo,
-    trunkGeo,
-    lowerGeo,
-    upperGeo,
-    capGeo,
-    rockGeo,
-    postGeo,
-    towerGeo,
-  ];
+  const disposableGeos: THREE.BufferGeometry[] = [];
   const disposableMats: THREE.Material[] = [
     terrainMat,
-    oceanMat,
-    trunkMat,
-    foliageMat,
-    capMat,
-    rockMat,
-    postMat,
+    roadMat,
+    primaryAMat,
+    skyscraperMat,
+    primaryBMat,
+    neonCrownMat,
+    snowCapMat,
+    secondaryMat,
+    tireMat,
+    roadsideAMat,
+    lampHeadMat,
   ];
 
-  // Dynamic Jump Ramps + Overhead Gantry Arches group (rebuilt when terrain relief changes)
+  // Dynamic Landmarks Group (Jump Ramps, Sponsor Gantries, FIA Grandstands, Catch-Fencing, Brake Markers, Alpine Peaks, Coastal Cliffs)
   const landmarksGroup = new THREE.Group();
   group.add(landmarksGroup);
 
-  const rampDeckMat = new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.62, metalness: 0.38 });
+  const rampDeckMat = new THREE.MeshStandardMaterial({ color: 0x2a3444, roughness: 0.62, metalness: 0.42 });
   const rampStripeMat = new THREE.MeshStandardMaterial({
     color: 0xf97316,
     emissive: 0x9a3412,
-    emissiveIntensity: 0.32,
-    roughness: 0.4,
-  });
-  const archMat = new THREE.MeshStandardMaterial({ color: 0xe2e8f0, metalness: 0.5, roughness: 0.35 });
-  const signMat = new THREE.MeshStandardMaterial({
-    color: 0x0f766e,
-    emissive: 0x115e59,
-    emissiveIntensity: 0.4,
+    emissiveIntensity: 0.42,
     roughness: 0.35,
   });
-  disposableMats.push(rampDeckMat, rampStripeMat, archMat, signMat);
+  const archMat = new THREE.MeshStandardMaterial({ color: 0xe2e8f0, metalness: 0.58, roughness: 0.32 });
+  const bannerMat = new THREE.MeshStandardMaterial({
+    map: pbrTex.gantryRaceBanner,
+    emissive: 0x1e293b,
+    emissiveIntensity: 0.25,
+    roughness: 0.4,
+  });
+  const grandstandConcreteMat = new THREE.MeshStandardMaterial({ color: 0xcbd5e1, roughness: 0.78, metalness: 0.08 });
+  const grandstandSeatMat = new THREE.MeshStandardMaterial({ color: 0xdc2626, roughness: 0.52, metalness: 0.1 });
+  const grandstandRoofMat = new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.36, metalness: 0.45 });
+  const catchFenceMat = new THREE.MeshStandardMaterial({
+    color: 0x94a3b8,
+    roughness: 0.45,
+    metalness: 0.8,
+    transparent: true,
+    opacity: 0.45,
+    side: THREE.DoubleSide,
+  });
+  const mountainPeakMat = new THREE.MeshStandardMaterial({
+    map: pbrTex.cliffMap,
+    bumpMap: pbrTex.cliffBump,
+    bumpScale: 0.3,
+    color: 0x8ea0b5,
+    roughness: 0.85,
+  });
+  const mountainSnowMat = new THREE.MeshStandardMaterial({ color: 0xf4f8fc, roughness: 0.68 });
+  const neonTubeMat = new THREE.MeshStandardMaterial({
+    color: 0xec4899,
+    emissive: 0xec4899,
+    emissiveIntensity: 2.5,
+    roughness: 0.2,
+  });
+  const brakeMat300 = new THREE.MeshStandardMaterial({ map: pbrTex.brakeBoard300, roughness: 0.45 });
+  const brakeMat200 = new THREE.MeshStandardMaterial({ map: pbrTex.brakeBoard200, roughness: 0.45 });
+  const brakeMat100 = new THREE.MeshStandardMaterial({ map: pbrTex.brakeBoard100, roughness: 0.45 });
 
-  const pillarGeo = new THREE.CylinderGeometry(0.45, 0.55, 8.8, 10);
-  const beamGeo = new THREE.BoxGeometry(23.5, 0.9, 0.8);
-  const signGeo = new THREE.BoxGeometry(12.2, 1.9, 0.28);
-  disposableGeos.push(pillarGeo, beamGeo, signGeo);
+  disposableMats.push(
+    rampDeckMat,
+    rampStripeMat,
+    archMat,
+    bannerMat,
+    grandstandConcreteMat,
+    grandstandSeatMat,
+    grandstandRoofMat,
+    catchFenceMat,
+    mountainPeakMat,
+    mountainSnowMat,
+    neonTubeMat,
+    brakeMat300,
+    brakeMat200,
+    brakeMat100
+  );
 
-  const rampGeos: THREE.BufferGeometry[] = [];
-  const rebuildLandmarks = (envId: DriveEnvironmentId) => {
-    landmarksGroup.clear();
-    rampGeos.forEach((g) => g.dispose());
-    rampGeos.length = 0;
-    fixedColliders.length = 0;
+  const pillarGeo = new THREE.CylinderGeometry(0.42, 0.52, 9.2, 10);
+  const beamGeo = new THREE.BoxGeometry(24.2, 0.85, 0.85);
+  const signGeo = new THREE.BoxGeometry(15.2, 2.25, 0.34);
+  const brakeBoardGeo = new THREE.BoxGeometry(1.4, 1.4, 0.14);
+  const brakePostGeo = new THREE.CylinderGeometry(0.06, 0.06, 1.2, 6);
+  const neonArcGeo = new THREE.TorusGeometry(12.2, 0.22, 8, 28, Math.PI);
+  disposableGeos.push(pillarGeo, beamGeo, signGeo, brakeBoardGeo, brakePostGeo, neonArcGeo);
 
-    // Style landmarks to match environment
-    if (envId === 'night_neon_city') {
-      archMat.color.setHex(0x1e293b);
-      signMat.color.setHex(0x06b6d4);
-      signMat.emissive.setHex(0x06b6d4);
-      signMat.emissiveIntensity = 1.6;
-      rampStripeMat.color.setHex(0xec4899);
-      rampStripeMat.emissive.setHex(0xec4899);
-      rampStripeMat.emissiveIntensity = 1.2;
-    } else if (envId === 'race_circuit') {
-      archMat.color.setHex(0xf8fafc);
-      signMat.color.setHex(0xdc2626);
-      signMat.emissive.setHex(0x991b1b);
-      signMat.emissiveIntensity = 0.5;
-      rampStripeMat.color.setHex(0xef4444);
-      rampStripeMat.emissive.setHex(0x991b1b);
-      rampStripeMat.emissiveIntensity = 0.35;
-    } else {
-      archMat.color.setHex(0xe2e8f0);
-      signMat.color.setHex(0x0f766e);
-      signMat.emissive.setHex(0x115e59);
-      signMat.emissiveIntensity = 0.35;
-      rampStripeMat.color.setHex(0xf97316);
-      rampStripeMat.emissive.setHex(0x9a3412);
-      rampStripeMat.emissiveIntensity = 0.28;
+  const landmarkTempGeos: THREE.BufferGeometry[] = [];
+
+  const buildGrandstandAt = (x: number, z: number, yaw: number) => {
+    const gy = getTerrainHeight(x, z);
+    const gs = new THREE.Group();
+    gs.position.set(x, gy - 0.15, z);
+    gs.rotation.y = yaw;
+
+    // 4 stepped concrete + red spectator seating tiers
+    for (let t = 0; t < 4; t++) {
+      const stepG = new THREE.BoxGeometry(28, 1.05, 1.8);
+      landmarkTempGeos.push(stepG);
+      const step = new THREE.Mesh(stepG, t % 2 === 0 ? grandstandConcreteMat : grandstandSeatMat);
+      step.position.set(0, 0.55 + t * 1.05, t * 1.65);
+      step.castShadow = true;
+      step.receiveShadow = true;
+      gs.add(step);
     }
 
+    // Back wall + cantilevered FIA aerodynamic roof canopy
+    const backG = new THREE.BoxGeometry(28, 7.6, 0.45);
+    const roofG = new THREE.BoxGeometry(29.2, 0.32, 9.5);
+    landmarkTempGeos.push(backG, roofG);
+    const back = new THREE.Mesh(backG, grandstandConcreteMat);
+    back.position.set(0, 3.8, 6.2);
+    back.castShadow = true;
+    gs.add(back);
+
+    const roof = new THREE.Mesh(roofG, grandstandRoofMat);
+    roof.position.set(0, 7.8, 2.2);
+    roof.rotation.x = 0.08;
+    roof.castShadow = true;
+    gs.add(roof);
+
+    // Steel canopy columns + front FIA catch-fencing panel
+    const colG = new THREE.CylinderGeometry(0.16, 0.2, 7.8, 8);
+    const fenceG = new THREE.PlaneGeometry(29.0, 2.8);
+    landmarkTempGeos.push(colG, fenceG);
+    for (const cx of [-13.4, -4.5, 4.5, 13.4]) {
+      const col = new THREE.Mesh(colG, archMat);
+      col.position.set(cx, 3.9, 5.8);
+      gs.add(col);
+    }
+    const fence = new THREE.Mesh(fenceG, catchFenceMat);
+    fence.position.set(0, 1.5, -2.4);
+    gs.add(fence);
+
+    landmarksGroup.add(gs);
+  };
+
+  const rebuildLandmarks = (envId: DriveEnvironmentId) => {
+    landmarksGroup.clear();
+    landmarkTempGeos.forEach((g) => g.dispose());
+    landmarkTempGeos.length = 0;
+    fixedColliders.length = 0;
+
+    if (envId === 'night_neon_city') {
+      archMat.color.setHex(0x1e293b);
+      bannerMat.map = pbrTex.gantryNeonBanner;
+      bannerMat.emissive.setHex(0x38bdf8);
+      bannerMat.emissiveMap = pbrTex.gantryNeonBanner;
+      bannerMat.emissiveIntensity = 1.45;
+      rampStripeMat.color.setHex(0xec4899);
+      rampStripeMat.emissive.setHex(0xec4899);
+      rampStripeMat.emissiveIntensity = 1.6;
+    } else if (envId === 'race_circuit') {
+      archMat.color.setHex(0xf1f5f9);
+      bannerMat.map = pbrTex.gantryRaceBanner;
+      bannerMat.emissive.setHex(0x1e293b);
+      bannerMat.emissiveMap = null;
+      bannerMat.emissiveIntensity = 0.22;
+      rampStripeMat.color.setHex(0xef4444);
+      rampStripeMat.emissive.setHex(0x991b1b);
+      rampStripeMat.emissiveIntensity = 0.4;
+    } else {
+      archMat.color.setHex(0xdbe2ea);
+      bannerMat.map = pbrTex.gantryHighwayBanner;
+      bannerMat.emissive.setHex(0x0f172a);
+      bannerMat.emissiveMap = null;
+      bannerMat.emissiveIntensity = 0.15;
+      rampStripeMat.color.setHex(0xf59e0b);
+      rampStripeMat.emissive.setHex(0x92400e);
+      rampStripeMat.emissiveIntensity = 0.35;
+    }
+    bannerMat.needsUpdate = true;
+
+    // 1. Jump Ramps
     for (const rm of JUMP_RAMPS) {
       const baseH = getTerrainHeight(rm.x, rm.z);
       const shape = new THREE.Shape();
@@ -536,7 +769,7 @@ export function buildDriveEnvironment(initialEnv: DriveEnvironmentId = 'race_cir
       const rampGeo = new THREE.ExtrudeGeometry(shape, { depth: rm.width, bevelEnabled: false });
       rampGeo.translate(0, 0, -rm.width * 0.5);
       rampGeo.rotateY(-Math.PI / 2);
-      rampGeos.push(rampGeo);
+      landmarkTempGeos.push(rampGeo);
 
       const rampMesh = new THREE.Mesh(rampGeo, rampDeckMat);
       rampMesh.position.set(rm.x, baseH - 0.12, rm.z);
@@ -547,7 +780,7 @@ export function buildDriveEnvironment(initialEnv: DriveEnvironmentId = 'race_cir
 
       for (const s of [-1, 1]) {
         const railGeo = new THREE.BoxGeometry(0.28, 0.28, rm.length);
-        rampGeos.push(railGeo);
+        landmarkTempGeos.push(railGeo);
         const rail = new THREE.Mesh(railGeo, rampStripeMat);
         const railAngle = Math.atan2(rm.height, rm.length);
         rail.position.set(
@@ -562,6 +795,7 @@ export function buildDriveEnvironment(initialEnv: DriveEnvironmentId = 'race_cir
       }
     }
 
+    // 2. Overhead Sponsor Gantries / Neon Overpass Arches
     const archSpots: Array<{ x: number; z: number; yaw: number }> = [
       { x: 0, z: 38, yaw: 0 },
       { x: 0, z: 360, yaw: 0 },
@@ -584,28 +818,124 @@ export function buildDriveEnvironment(initialEnv: DriveEnvironmentId = 'race_cir
       archGroup.rotation.y = a.yaw;
 
       const beam = new THREE.Mesh(beamGeo, archMat);
-      beam.position.y = 8.4;
+      beam.position.y = 8.6;
+      beam.castShadow = true;
       archGroup.add(beam);
 
-      const sign = new THREE.Mesh(signGeo, signMat);
-      sign.position.set(0, 8.5, 0.42);
+      const sign = new THREE.Mesh(signGeo, bannerMat);
+      sign.position.set(0, 8.75, 0.46);
       archGroup.add(sign);
+
+      // Glowing neon light arch for Night Neon City!
+      if (envId === 'night_neon_city') {
+        const neonArc = new THREE.Mesh(neonArcGeo, neonTubeMat);
+        neonArc.position.set(0, 0.2, 0);
+        archGroup.add(neonArc);
+      }
 
       for (const side of [-1, 1]) {
         const p = new THREE.Mesh(pillarGeo, archMat);
-        p.position.set(side * 11.2, 4.3, 0);
+        p.position.set(side * 11.6, 4.5, 0);
         p.castShadow = true;
         archGroup.add(p);
 
-        const px = a.x + Math.cos(a.yaw) * (side * 11.2);
-        const pz = a.z - Math.sin(a.yaw) * (side * 11.2);
-        fixedColliders.push({ x: px, y: gy, z: pz, radius: 0.75, type: 'pillar' });
+        const px = a.x + Math.cos(a.yaw) * (side * 11.6);
+        const pz = a.z - Math.sin(a.yaw) * (side * 11.6);
+        fixedColliders.push({ x: px, y: gy, z: pz, radius: 0.72, type: 'pillar' });
       }
       landmarksGroup.add(archGroup);
     }
+
+    // 3. Environment-Specific Hero Landmarks
+    if (envId === 'race_circuit') {
+      // FIA Grandstands flanking the Start/Finish straight and main corners
+      buildGrandstandAt(22.5, 22, -Math.PI / 2);
+      buildGrandstandAt(-22.5, 22, Math.PI / 2);
+      buildGrandstandAt(22.5, 165, -Math.PI / 2);
+      buildGrandstandAt(-22.5, 315, Math.PI / 2);
+
+      // Braking distance boards (300m, 200m, 100m) along the straight approaching the loop junction
+      const brakeBoards: Array<{ z: number; mat: THREE.MeshStandardMaterial }> = [
+        { z: 185, mat: brakeMat300 },
+        { z: 285, mat: brakeMat200 },
+        { z: 385, mat: brakeMat100 },
+      ];
+      for (const bb of brakeBoards) {
+        for (const side of [-1, 1]) {
+          const bx = side * (ROAD_HALF_WIDTH + 3.2);
+          const by = getTerrainHeight(bx, bb.z);
+          const bg = new THREE.Group();
+          bg.position.set(bx, by, bb.z);
+          const post = new THREE.Mesh(brakePostGeo, archMat);
+          post.position.y = 0.6;
+          const board = new THREE.Mesh(brakeBoardGeo, bb.mat);
+          board.position.y = 1.65;
+          board.castShadow = true;
+          bg.add(post, board);
+          landmarksGroup.add(bg);
+        }
+      }
+    } else if (envId === 'alpine_snow') {
+      // Dramatic snow-dusted jagged alpine mountain peaks ring surrounding the valley
+      const peakCount = 26;
+      for (let i = 0; i < peakCount; i++) {
+        const ang = (i / peakCount) * Math.PI * 2;
+        const dist = 1080 + (i % 3) * 190;
+        const px = Math.cos(ang) * dist;
+        const pz = Math.sin(ang) * dist;
+        const py = getTerrainHeight(px, pz) - 18;
+        const h = 155 + (i % 4) * 58;
+        const r = 115 + (i % 3) * 42;
+
+        const baseGeo = new THREE.ConeGeometry(r, h, 7);
+        const pos = baseGeo.attributes.position as THREE.BufferAttribute;
+        for (let k = 0; k < pos.count; k++) {
+          const vx = pos.getX(k);
+          const vy = pos.getY(k);
+          const vz = pos.getZ(k);
+          if (vy < h * 0.45) {
+            const jag = 1 + Math.sin(vx * 0.05 + i) * 0.22 + Math.cos(vz * 0.05 - i) * 0.18;
+            pos.setXYZ(k, vx * jag, vy, vz * jag);
+          }
+        }
+        baseGeo.computeVertexNormals();
+        landmarkTempGeos.push(baseGeo);
+
+        const peak = new THREE.Mesh(baseGeo, mountainPeakMat);
+        peak.position.set(px, py + h * 0.5, pz);
+        peak.rotation.y = i * 1.1;
+        landmarksGroup.add(peak);
+
+        // Snow-dusted upper crest cap
+        const capH = h * 0.42;
+        const capGeo = new THREE.ConeGeometry(r * 0.43, capH, 7);
+        landmarkTempGeos.push(capGeo);
+        const cap = new THREE.Mesh(capGeo, mountainSnowMat);
+        cap.position.set(px, py + h - capH * 0.48, pz);
+        cap.rotation.y = i * 1.1;
+        landmarksGroup.add(cap);
+      }
+    } else if (envId === 'coastal_highway') {
+      // Textured stepped coastal cliffs towering on the inland west side (x < -38)
+      for (let i = 0; i < 16; i++) {
+        const cz = -120 + i * 48;
+        const cx = -55 - (i % 3) * 28;
+        const cy = getTerrainHeight(cx, cz) - 4;
+        const ch = 22 + (i % 4) * 12;
+        const cw = 26 + (i % 3) * 14;
+        const cliffG = new THREE.CylinderGeometry(cw * 0.68, cw, ch, 8);
+        landmarkTempGeos.push(cliffG);
+        const cliff = new THREE.Mesh(cliffG, secondaryMat);
+        cliff.position.set(cx, cy + ch * 0.45, cz);
+        cliff.rotation.y = i * 0.85;
+        cliff.castShadow = true;
+        cliff.receiveShadow = true;
+        landmarksGroup.add(cliff);
+      }
+    }
   };
 
-  // Reusable 3x3 Streaming Chunk Pool
+  // Reusable 3x3 Streaming Terrain + Upgraded Instanced Prop Chunk Pool
   const chunks: TerrainChunk[] = [];
   const dummy = new THREE.Object3D();
   const tmpCol = new THREE.Color();
@@ -621,34 +951,37 @@ export function buildDriveEnvironment(initialEnv: DriveEnvironmentId = 'race_cir
     mesh.receiveShadow = true;
     group.add(mesh);
 
-    const trunkInst = new THREE.InstancedMesh(trunkGeo, trunkMat, PROPS_PRIMARY_PER_CHUNK);
-    const lowerInst = new THREE.InstancedMesh(lowerGeo, foliageMat, PROPS_PRIMARY_PER_CHUNK);
-    const upperInst = new THREE.InstancedMesh(upperGeo, foliageMat, PROPS_PRIMARY_PER_CHUNK);
-    const capInst = new THREE.InstancedMesh(capGeo, capMat, PROPS_PRIMARY_PER_CHUNK);
-    const rockInst = new THREE.InstancedMesh(rockGeo, rockMat, PROPS_SECONDARY_PER_CHUNK);
-    const postInst = new THREE.InstancedMesh(postGeo, postMat, POSTS_PER_CHUNK);
-    lowerInst.castShadow = true;
-    rockInst.castShadow = true;
-    rockInst.receiveShadow = true;
-    trunkInst.frustumCulled = false;
-    lowerInst.frustumCulled = false;
-    upperInst.frustumCulled = false;
-    capInst.frustumCulled = false;
-    rockInst.frustumCulled = false;
-    postInst.frustumCulled = false;
-    group.add(trunkInst, lowerInst, upperInst, capInst, rockInst, postInst);
+    const primaryA = new THREE.InstancedMesh(propGeos.oakTrunk, primaryAMat, PROPS_PRIMARY_PER_CHUNK);
+    const primaryB = new THREE.InstancedMesh(propGeos.oakCanopy, primaryBMat, PROPS_PRIMARY_PER_CHUNK);
+    const primaryC = new THREE.InstancedMesh(propGeos.alpineSnowCap, snowCapMat, PROPS_PRIMARY_PER_CHUNK);
+    const secondaryInst = new THREE.InstancedMesh(propGeos.cliffBoulder, secondaryMat, PROPS_SECONDARY_PER_CHUNK);
+    const roadsideA = new THREE.InstancedMesh(propGeos.guardrailPost, roadsideAMat, ROADSIDE_PER_CHUNK);
+    const roadsideB = new THREE.InstancedMesh(propGeos.streetlampHead, lampHeadMat, ROADSIDE_PER_CHUNK);
+
+    primaryA.castShadow = true;
+    primaryA.receiveShadow = true;
+    primaryB.castShadow = true;
+    primaryB.receiveShadow = true;
+    secondaryInst.castShadow = true;
+    secondaryInst.receiveShadow = true;
+    roadsideA.castShadow = true;
+
+    for (const inst of [primaryA, primaryB, primaryC, secondaryInst, roadsideA, roadsideB]) {
+      inst.frustumCulled = false;
+      group.add(inst);
+    }
 
     chunks.push({
       cx: 99999,
       cz: 99999,
       mesh,
       geo,
-      trunkInst,
-      lowerInst,
-      upperInst,
-      capInst,
-      rockInst,
-      postInst,
+      primaryA,
+      primaryB,
+      primaryC,
+      secondaryInst,
+      roadsideA,
+      roadsideB,
       colliders: [],
     });
   }
@@ -665,69 +998,124 @@ export function buildDriveEnvironment(initialEnv: DriveEnvironmentId = 'race_cir
   };
 
   const applyEnvMaterialStyles = (envId: DriveEnvironmentId) => {
-    oceanMesh.visible = envId === 'coastal_highway';
+    oceanWater.mesh.visible = envId === 'coastal_highway';
 
-    if (envId === 'race_circuit') {
-      terrainMat.roughness = 0.78;
-      terrainMat.metalness = 0.06;
-      trunkMat.color.setHex(0x64748b); // Grandstand steel columns / tree trunks
-      foliageMat.color.setHex(0x1f5c34); // Rich paddock pines
-      capMat.color.setHex(0x2d7a45);
-      rockMat.color.setHex(0xdc2626); // Red/white tire stack barriers & kerbs
-      postMat.color.setHex(0xf8fafc);
-      postMat.emissive.setHex(0x991b1b);
-      postMat.emissiveIntensity = 0.25;
-    } else if (envId === 'coastal_highway') {
-      terrainMat.roughness = 0.82;
-      terrainMat.metalness = 0.05;
-      trunkMat.color.setHex(0x7c5c3e); // Palm tree trunks
-      foliageMat.color.setHex(0x2d8a4e); // Tropical palm crowns
-      capMat.color.setHex(0x4ade80);
-      rockMat.color.setHex(0x9c8b78); // Coastal sandstone rocks
-      postMat.color.setHex(0x38bdf8);
-      postMat.emissive.setHex(0x0284c7);
-      postMat.emissiveIntensity = 0.25;
-    } else if (envId === 'desert_dunes') {
-      terrainMat.roughness = 0.92;
-      terrainMat.metalness = 0.02;
-      trunkMat.color.setHex(0x2d6a4f); // Tall desert saguaro cactus stems
-      foliageMat.color.setHex(0x40916c);
-      capMat.color.setHex(0x52b788);
-      rockMat.color.setHex(0xb4623a); // Red-rock desert mesas/boulders
-      postMat.color.setHex(0xf59e0b);
-      postMat.emissive.setHex(0x92400e);
-      postMat.emissiveIntensity = 0.3;
-    } else if (envId === 'night_neon_city') {
-      terrainMat.roughness = 0.26; // Wet reflective midnight asphalt!
-      terrainMat.metalness = 0.35;
-      trunkMat.color.setHex(0x0f172a); // Dark glass skyscraper towers
-      foliageMat.color.setHex(0x1e293b);
-      capMat.color.setHex(0x38bdf8); // Glowing cyan rooftop neon trim
-      rockMat.color.setHex(0x1e1b4b); // Urban concrete plazas
-      postMat.color.setHex(0xec4899); // Glowing magenta/cyan street bollards
-      postMat.emissive.setHex(0xec4899);
-      postMat.emissiveIntensity = 1.65;
-    } else {
-      // alpine_snow
-      terrainMat.roughness = 0.86;
-      terrainMat.metalness = 0.05;
-      trunkMat.color.setHex(0x4a3525);
-      foliageMat.color.setHex(0x1b4332);
-      capMat.color.setHex(0xf1f5f9);
-      rockMat.color.setHex(0x6b7a8a);
-      postMat.color.setHex(0xf97316);
-      postMat.emissive.setHex(0x7c2d12);
-      postMat.emissiveIntensity = 0.28;
+    // Swap high-res procedural PBR road & terrain maps
+    const rSet = pbrTex.roads[envId];
+    roadMat.map = rSet.map;
+    roadMat.roughnessMap = rSet.roughnessMap;
+    roadMat.bumpMap = rSet.bumpMap;
+    roadMat.roughness = envId === 'night_neon_city' ? 0.18 : envId === 'alpine_snow' ? 0.62 : 0.84;
+    roadMat.metalness = envId === 'night_neon_city' ? 0.42 : 0.08;
+    roadMat.bumpScale = envId === 'night_neon_city' ? 0.04 : 0.09;
+    roadMat.needsUpdate = true;
+
+    const tSet = pbrTex.terrains[envId];
+    terrainMat.map = tSet.map;
+    terrainMat.roughnessMap = tSet.roughnessMap;
+    terrainMat.bumpMap = tSet.bumpMap;
+    terrainMat.roughness = envId === 'night_neon_city' ? 0.24 : envId === 'alpine_snow' ? 0.78 : 0.92;
+    terrainMat.metalness = envId === 'night_neon_city' ? 0.34 : 0.04;
+    terrainMat.bumpScale = envId === 'desert_dunes' ? 0.34 : 0.22;
+    terrainMat.needsUpdate = true;
+
+    // Configure upgraded multi-part prop geometries & PBR materials per environment (ZERO plain cones!)
+    for (const ch of chunks) {
+      if (envId === 'race_circuit') {
+        ch.primaryA.geometry = propGeos.oakTrunk;
+        ch.primaryA.material = primaryAMat;
+        ch.primaryB.geometry = propGeos.oakCanopy;
+        ch.primaryB.material = primaryBMat;
+        ch.primaryB.visible = true;
+        ch.primaryC.visible = false;
+        ch.secondaryInst.geometry = propGeos.tireBarrier;
+        ch.secondaryInst.material = tireMat;
+        ch.roadsideA.geometry = propGeos.guardrailPost;
+        ch.roadsideA.material = roadsideAMat;
+        ch.roadsideB.visible = false;
+      } else if (envId === 'coastal_highway') {
+        ch.primaryA.geometry = propGeos.palmTrunk;
+        ch.primaryA.material = primaryAMat;
+        ch.primaryB.geometry = propGeos.palmFronds;
+        ch.primaryB.material = primaryBMat;
+        ch.primaryB.visible = true;
+        ch.primaryC.visible = false;
+        ch.secondaryInst.geometry = propGeos.cliffBoulder;
+        ch.secondaryInst.material = secondaryMat;
+        ch.roadsideA.geometry = propGeos.guardrailPost;
+        ch.roadsideA.material = roadsideAMat;
+        ch.roadsideB.visible = false;
+      } else if (envId === 'alpine_snow') {
+        ch.primaryA.geometry = propGeos.alpineTrunk;
+        ch.primaryA.material = primaryAMat;
+        ch.primaryB.geometry = propGeos.alpineBoughs;
+        ch.primaryB.material = primaryBMat;
+        ch.primaryB.visible = true;
+        ch.primaryC.geometry = propGeos.alpineSnowCap;
+        ch.primaryC.material = snowCapMat;
+        ch.primaryC.visible = true;
+        ch.secondaryInst.geometry = propGeos.cliffBoulder;
+        ch.secondaryInst.material = secondaryMat;
+        ch.roadsideA.geometry = propGeos.guardrailPost;
+        ch.roadsideA.material = primaryAMat; // Wooden alpine guardrails!
+        ch.roadsideB.visible = false;
+      } else if (envId === 'desert_dunes') {
+        ch.primaryA.geometry = propGeos.desertScrub;
+        ch.primaryA.material = primaryBMat;
+        ch.primaryB.visible = false;
+        ch.primaryC.visible = false;
+        ch.secondaryInst.geometry = propGeos.desertMesa;
+        ch.secondaryInst.material = secondaryMat;
+        ch.roadsideA.geometry = propGeos.guardrailPost;
+        ch.roadsideA.material = roadsideAMat;
+        ch.roadsideB.visible = false;
+      } else {
+        // night_neon_city
+        ch.primaryA.geometry = propGeos.skyscraperTower;
+        ch.primaryA.material = skyscraperMat;
+        ch.primaryB.geometry = propGeos.skyscraperCrown;
+        ch.primaryB.material = neonCrownMat;
+        ch.primaryB.visible = true;
+        ch.primaryC.visible = false;
+        ch.secondaryInst.geometry = propGeos.cliffBoulder;
+        ch.secondaryInst.material = skyscraperMat;
+        ch.roadsideA.geometry = propGeos.streetlampPole;
+        ch.roadsideA.material = roadsideAMat;
+        ch.roadsideB.geometry = propGeos.streetlampHead;
+        ch.roadsideB.material = lampHeadMat;
+        ch.roadsideB.visible = true;
+      }
     }
 
-    // Swap geometry for primary obstacles in Night Neon City (skyscrapers) vs nature environments
-    const useTowers = envId === 'night_neon_city';
-    for (const ch of chunks) {
-      ch.trunkInst.geometry = useTowers ? towerGeo : trunkGeo;
-      ch.lowerInst.visible = !useTowers;
-      ch.upperInst.visible = !useTowers && envId !== 'desert_dunes';
-      ch.capInst.geometry = useTowers ? towerGeo : capGeo;
-      ch.capInst.visible = envId !== 'desert_dunes';
+    // Tune biome foliage / rock / steel colors
+    if (envId === 'race_circuit') {
+      primaryAMat.color.setHex(0xb89c84);
+      primaryBMat.color.setHex(0x2d6a36);
+      roadsideAMat.color.setHex(0xd4dce6);
+      roadsideAMat.metalness = 0.78;
+      roadsideAMat.roughness = 0.34;
+    } else if (envId === 'coastal_highway') {
+      primaryAMat.color.setHex(0xc8a986);
+      primaryBMat.color.setHex(0x3a8b46);
+      secondaryMat.color.setHex(0xd6c7b2);
+      roadsideAMat.color.setHex(0xcbd5e1);
+      roadsideAMat.metalness = 0.82;
+      roadsideAMat.roughness = 0.32;
+    } else if (envId === 'alpine_snow') {
+      primaryAMat.color.setHex(0x8c6d52);
+      primaryBMat.color.setHex(0x1b4531);
+      secondaryMat.color.setHex(0x9fb0c4);
+    } else if (envId === 'desert_dunes') {
+      primaryBMat.color.setHex(0x557146);
+      secondaryMat.color.setHex(0xd47d52); // Layered red-ochre sandstone mesas
+      roadsideAMat.color.setHex(0x94897d);
+      roadsideAMat.metalness = 0.55;
+      roadsideAMat.roughness = 0.55;
+    } else {
+      // night_neon_city
+      roadsideAMat.color.setHex(0x334155);
+      roadsideAMat.metalness = 0.78;
+      roadsideAMat.roughness = 0.28;
     }
   };
 
@@ -752,54 +1140,30 @@ export function buildDriveEnvironment(initialEnv: DriveEnvironmentId = 'race_cir
 
       const hw = getHighwayInfo(wx, wz);
 
+      // Subtle multiplicative vertex tinting so high-res PBR diffuse/roughness/bump textures shine!
       if (currentEnv === 'race_circuit') {
-        if (hw.isCenterline) {
-          tmpCol.setRGB(0.95, 0.96, 0.98);
-        } else if (hw.isCurbZone) {
-          // Authentic FIA Red & White alternating apex curbs!
-          if (hw.curbAlt) tmpCol.setRGB(0.88, 0.14, 0.14);
-          else tmpCol.setRGB(0.96, 0.97, 0.99);
-        } else if (hw.onRoad) {
-          tmpCol.setRGB(0.17, 0.19, 0.23);
-        } else if (hw.distFromCenter < ROAD_HALF_WIDTH + 6.5) {
-          tmpCol.setRGB(0.58, 0.56, 0.50); // Gravel runoff trap
+        if (hw.distFromCenter < ROAD_HALF_WIDTH + 6.5) {
+          tmpCol.setRGB(0.86, 0.84, 0.78); // Warm gravel runoff trap
         } else {
           const gShade = THREE.MathUtils.clamp((wy + 6) / 24, 0, 1);
-          tmpCol.setRGB(0.18 + gShade * 0.08, 0.44 + gShade * 0.14, 0.20 + gShade * 0.06);
+          tmpCol.setRGB(0.86 + gShade * 0.14, 0.92 + gShade * 0.08, 0.85 + gShade * 0.10);
         }
       } else if (currentEnv === 'coastal_highway') {
-        if (hw.isCenterline) tmpCol.setRGB(0.96, 0.80, 0.22);
-        else if (hw.isEdgeLine) tmpCol.setRGB(0.94, 0.96, 0.98);
-        else if (hw.onRoad) tmpCol.setRGB(0.22, 0.24, 0.28);
-        else if (wy < 1.2) tmpCol.setRGB(0.88, 0.79, 0.58); // Sunlit beach sand
-        else {
-          const hShade = THREE.MathUtils.clamp(wy / 22, 0, 1);
-          tmpCol.setRGB(0.34 + hShade * 0.18, 0.52 + hShade * 0.12, 0.26 + hShade * 0.08);
+        if (wy < 1.2) {
+          tmpCol.setRGB(1.0, 0.95, 0.84); // Sunlit warm shoreline sand
+        } else {
+          const hShade = THREE.MathUtils.clamp(wy / 24, 0, 1);
+          tmpCol.setRGB(0.82 + hShade * 0.16, 0.92 + hShade * 0.06, 0.78 + hShade * 0.10);
         }
       } else if (currentEnv === 'desert_dunes') {
-        if (hw.isCenterline) tmpCol.setRGB(0.96, 0.78, 0.18);
-        else if (hw.isEdgeLine) tmpCol.setRGB(0.92, 0.92, 0.92);
-        else if (hw.onRoad) tmpCol.setRGB(0.20, 0.21, 0.24);
-        else {
-          const dShade = THREE.MathUtils.clamp((wy + 8) / 28, 0, 1);
-          tmpCol.setRGB(0.84 + dShade * 0.12, 0.65 + dShade * 0.12, 0.39 + dShade * 0.10);
-        }
+        const dShade = THREE.MathUtils.clamp((wy + 8) / 28, 0, 1);
+        tmpCol.setRGB(0.92 + dShade * 0.08, 0.86 + dShade * 0.12, 0.76 + dShade * 0.14);
       } else if (currentEnv === 'night_neon_city') {
-        if (hw.isCenterline) tmpCol.setRGB(0.06, 0.85, 0.98); // Glowing cyan lane line
-        else if (hw.isEdgeLine) tmpCol.setRGB(0.95, 0.25, 0.65); // Magenta neon shoulder
-        else if (hw.onRoad) tmpCol.setRGB(0.08, 0.10, 0.16); // Wet midnight asphalt
-        else {
-          tmpCol.setRGB(0.06, 0.08, 0.13); // Urban grid deck
-        }
+        tmpCol.setRGB(0.82, 0.88, 1.0);
       } else {
         // alpine_snow
-        if (hw.isCenterline) tmpCol.setRGB(0.95, 0.78, 0.18);
-        else if (hw.isEdgeLine) tmpCol.setRGB(0.92, 0.95, 0.98);
-        else if (hw.onRoad) tmpCol.setRGB(0.22, 0.25, 0.29);
-        else {
-          const shade = THREE.MathUtils.clamp((wy + 8) / 36, 0, 1);
-          tmpCol.setRGB(0.84 + shade * 0.14, 0.89 + shade * 0.10, 0.96 + shade * 0.04);
-        }
+        const shade = THREE.MathUtils.clamp((wy + 8) / 36, 0, 1);
+        tmpCol.setRGB(0.88 + shade * 0.12, 0.92 + shade * 0.08, 0.98 + shade * 0.02);
       }
 
       colArr[i * 3] = tmpCol.r;
@@ -812,153 +1176,183 @@ export function buildDriveEnvironment(initialEnv: DriveEnvironmentId = 'race_cir
 
     chunk.colliders = [];
 
-    // Primary Obstacles (Pines / Palms / Cacti / Neon Skyscrapers)
-    let tCount = 0;
+    // Primary Instanced Props (Oak Trees / Alpine Snow Firs / Swaying Palms / Desert Scrub / Lit Skyscrapers)
+    let pCount = 0;
     const isCity = currentEnv === 'night_neon_city';
     const isDesert = currentEnv === 'desert_dunes';
     const isCoast = currentEnv === 'coastal_highway';
+    const isRace = currentEnv === 'race_circuit';
 
-    for (let i = 0; i < PROPS_PRIMARY_PER_CHUNK * 3 && tCount < PROPS_PRIMARY_PER_CHUNK; i++) {
-      const rx = (hash2D(cx, cz, i * 3 + 1) - 0.5) * (CHUNK_SIZE - 16);
-      const rz = (hash2D(cx, cz, i * 3 + 2) - 0.5) * (CHUNK_SIZE - 16);
+    for (let i = 0; i < PROPS_PRIMARY_PER_CHUNK * 3 && pCount < PROPS_PRIMARY_PER_CHUNK; i++) {
+      const rx = (hash2D(cx, cz, i * 3 + 1) - 0.5) * (CHUNK_SIZE - 18);
+      const rz = (hash2D(cx, cz, i * 3 + 2) - 0.5) * (CHUNK_SIZE - 18);
       const wx = baseX + rx;
       const wz = baseZ + rz;
 
-      if (Math.hypot(wx, wz) < 32) continue;
-      if (getHighwayInfo(wx, wz).distFromCenter < (isCity ? 18.5 : 15.5)) continue;
+      if (Math.hypot(wx, wz) < 34) continue;
+      if (getHighwayInfo(wx, wz).distFromCenter < (isCity ? 20.5 : isRace ? 24.0 : 16.5)) continue;
       if (isNearRamp(wx, wz)) continue;
 
       const wy = getTerrainHeight(wx, wz);
-      if (isCoast && wy < 0.2) continue; // Don't place palms underwater in the bay
+      if (isCoast && wy < 0.25) continue;
 
-      const sc = 0.85 + hash2D(cx, cz, i * 3 + 3) * 0.95;
+      const sc = 0.88 + hash2D(cx, cz, i * 3 + 3) * 0.85;
 
       if (isCity) {
-        // Neon Skyscraper + glowing rooftop trim
-        const bw = 6.5 + hash2D(cx, cz, i * 5 + 4) * 9.5;
-        const bd = 6.5 + hash2D(cx, cz, i * 5 + 5) * 9.5;
-        const bh = 16 + hash2D(cx, cz, i * 5 + 6) * 42;
+        const bw = 8.0 + hash2D(cx, cz, i * 5 + 4) * 11.5;
+        const bd = 8.0 + hash2D(cx, cz, i * 5 + 5) * 11.5;
+        const bh = 22 + hash2D(cx, cz, i * 5 + 6) * 52;
         dummy.position.set(wx, wy - 0.2, wz);
         dummy.rotation.set(0, 0, 0);
         dummy.scale.set(bw, bh, bd);
         dummy.updateMatrix();
-        chunk.trunkInst.setMatrixAt(tCount, dummy.matrix);
+        chunk.primaryA.setMatrixAt(pCount, dummy.matrix);
 
         dummy.position.set(wx, wy + bh - 0.1, wz);
-        dummy.scale.set(bw + 0.3, 0.55, bd + 0.3);
+        dummy.scale.set(bw + 0.35, 0.65, bd + 0.35);
         dummy.updateMatrix();
-        chunk.capInst.setMatrixAt(tCount, dummy.matrix);
+        chunk.primaryB.setMatrixAt(pCount, dummy.matrix);
 
-        chunk.colliders.push({ x: wx, y: wy, z: wz, radius: Math.max(bw, bd) * 0.54, type: 'pillar' });
+        chunk.colliders.push({ x: wx, y: wy, z: wz, radius: Math.max(bw, bd) * 0.52, type: 'pillar' });
       } else if (isDesert) {
-        // Tall saguaro cactus columns
-        dummy.position.set(wx, wy - 0.1, wz);
+        dummy.position.set(wx, wy - 0.08, wz);
         dummy.rotation.set(0, hash2D(cx, cz, i * 7 + 11) * Math.PI * 2, 0);
-        dummy.scale.set(sc * 0.95, sc * 2.1, sc * 0.95);
+        dummy.scale.set(sc * 1.15, sc * 0.95, sc * 1.15);
         dummy.updateMatrix();
-        chunk.trunkInst.setMatrixAt(tCount, dummy.matrix);
-        chunk.lowerInst.setMatrixAt(tCount, dummy.matrix);
-        chunk.colliders.push({ x: wx, y: wy, z: wz, radius: 0.55 * sc, type: 'tree' });
+        chunk.primaryA.setMatrixAt(pCount, dummy.matrix);
+        chunk.colliders.push({ x: wx, y: wy, z: wz, radius: 0.72 * sc, type: 'tree' });
       } else {
-        // Pines (Alpine / Race Circuit) or Tall Palms (Coastal Highway)
+        // Oak Trees / Layered Snow Firs / Curved Coastal Palms
         dummy.position.set(wx, wy - 0.15, wz);
         dummy.rotation.set(0, hash2D(cx, cz, i * 7 + 11) * Math.PI * 2, 0);
-        dummy.scale.set(sc, isCoast ? sc * 1.45 : sc, sc);
+        dummy.scale.set(sc, isCoast ? sc * 1.18 : sc * 1.08, sc);
         dummy.updateMatrix();
 
-        chunk.trunkInst.setMatrixAt(tCount, dummy.matrix);
-        chunk.lowerInst.setMatrixAt(tCount, dummy.matrix);
-        chunk.upperInst.setMatrixAt(tCount, dummy.matrix);
-        chunk.capInst.setMatrixAt(tCount, dummy.matrix);
-        chunk.colliders.push({ x: wx, y: wy, z: wz, radius: 0.58 * sc, type: 'tree' });
+        chunk.primaryA.setMatrixAt(pCount, dummy.matrix);
+        chunk.primaryB.setMatrixAt(pCount, dummy.matrix);
+        chunk.primaryC.setMatrixAt(pCount, dummy.matrix);
+        chunk.colliders.push({ x: wx, y: wy, z: wz, radius: 0.62 * sc, type: 'tree' });
       }
-      tCount++;
+      pCount++;
     }
-    chunk.trunkInst.count = tCount;
-    chunk.lowerInst.count = tCount;
-    chunk.upperInst.count = tCount;
-    chunk.capInst.count = tCount;
-    chunk.trunkInst.instanceMatrix.needsUpdate = true;
-    chunk.lowerInst.instanceMatrix.needsUpdate = true;
-    chunk.upperInst.instanceMatrix.needsUpdate = true;
-    chunk.capInst.instanceMatrix.needsUpdate = true;
+    chunk.primaryA.count = pCount;
+    chunk.primaryB.count = pCount;
+    chunk.primaryC.count = pCount;
+    chunk.primaryA.instanceMatrix.needsUpdate = true;
+    chunk.primaryB.instanceMatrix.needsUpdate = true;
+    chunk.primaryC.instanceMatrix.needsUpdate = true;
 
-    // Secondary Obstacles (Boulders / Red-Rock Mesas / Tire Stacks)
+    // Secondary Instanced Props (Stacked Tire Barriers / Sandstone Mesas / Coastal & Alpine Boulders)
     let rCount = 0;
     for (let i = 0; i < PROPS_SECONDARY_PER_CHUNK * 3 && rCount < PROPS_SECONDARY_PER_CHUNK; i++) {
-      const rx = (hash2D(cx, cz, 500 + i * 3) - 0.5) * (CHUNK_SIZE - 16);
-      const rz = (hash2D(cx, cz, 501 + i * 3) - 0.5) * (CHUNK_SIZE - 16);
+      const rx = (hash2D(cx, cz, 500 + i * 3) - 0.5) * (CHUNK_SIZE - 18);
+      const rz = (hash2D(cx, cz, 501 + i * 3) - 0.5) * (CHUNK_SIZE - 18);
       const wx = baseX + rx;
       const wz = baseZ + rz;
 
       if (Math.hypot(wx, wz) < 32) continue;
-      if (getHighwayInfo(wx, wz).distFromCenter < 15.5) continue;
+      const hwInfo = getHighwayInfo(wx, wz);
+      if (isRace) {
+        // Place stacked FIA tire barriers closer to the track runoff outside the gravel trap
+        if (hwInfo.distFromCenter < ROAD_HALF_WIDTH + 6.5 || hwInfo.distFromCenter > ROAD_HALF_WIDTH + 18) {
+          continue;
+        }
+      } else if (hwInfo.distFromCenter < 17.5) {
+        continue;
+      }
       if (isNearRamp(wx, wz)) continue;
+      if (isCity) continue; // Keep city plazas crisp for skyscrapers
 
       const wy = getTerrainHeight(wx, wz);
-      if (isCoast && wy < -0.5) continue;
+      if (isCoast && wy < -0.2) continue;
 
-      const sx = 0.9 + hash2D(cx, cz, 900 + i) * (isDesert ? 2.4 : 1.6);
-      const sy = 0.65 + hash2D(cx, cz, 1000 + i) * (isDesert ? 1.9 : 1.1);
-      const sz = 0.9 + hash2D(cx, cz, 1100 + i) * (isDesert ? 2.4 : 1.6);
-      dummy.position.set(wx, wy + sy * 0.25, wz);
-      dummy.rotation.set(hash2D(cx, cz, 1200 + i) * 2, hash2D(cx, cz, 1300 + i) * 6, 0);
-      dummy.scale.set(sx, sy, sz);
-      dummy.updateMatrix();
-      chunk.rockInst.setMatrixAt(rCount, dummy.matrix);
-      chunk.colliders.push({ x: wx, y: wy, z: wz, radius: Math.max(sx, sz) * 1.02, type: 'rock' });
+      if (isRace) {
+        dummy.position.set(wx, wy, wz);
+        dummy.rotation.set(0, hash2D(cx, cz, 1300 + i) * Math.PI, 0);
+        dummy.scale.set(1.25, 1.25, 1.25);
+        dummy.updateMatrix();
+        chunk.secondaryInst.setMatrixAt(rCount, dummy.matrix);
+        chunk.colliders.push({ x: wx, y: wy, z: wz, radius: 0.75, type: 'rock' });
+      } else if (isDesert) {
+        // Monumental layered sandstone mesas!
+        const sx = 2.6 + hash2D(cx, cz, 900 + i) * 3.8;
+        const sy = 2.2 + hash2D(cx, cz, 1000 + i) * 4.5;
+        const sz = 2.6 + hash2D(cx, cz, 1100 + i) * 3.8;
+        dummy.position.set(wx, wy - 0.4, wz);
+        dummy.rotation.set(0, hash2D(cx, cz, 1300 + i) * Math.PI * 2, 0);
+        dummy.scale.set(sx, sy, sz);
+        dummy.updateMatrix();
+        chunk.secondaryInst.setMatrixAt(rCount, dummy.matrix);
+        chunk.colliders.push({ x: wx, y: wy, z: wz, radius: Math.max(sx, sz) * 2.8, type: 'rock' });
+      } else {
+        const sx = 1.0 + hash2D(cx, cz, 900 + i) * 1.8;
+        const sy = 0.8 + hash2D(cx, cz, 1000 + i) * 1.3;
+        const sz = 1.0 + hash2D(cx, cz, 1100 + i) * 1.8;
+        dummy.position.set(wx, wy + sy * 0.2, wz);
+        dummy.rotation.set(hash2D(cx, cz, 1200 + i) * 1.2, hash2D(cx, cz, 1300 + i) * 6, 0);
+        dummy.scale.set(sx, sy, sz);
+        dummy.updateMatrix();
+        chunk.secondaryInst.setMatrixAt(rCount, dummy.matrix);
+        chunk.colliders.push({ x: wx, y: wy, z: wz, radius: Math.max(sx, sz) * 1.1, type: 'rock' });
+      }
       rCount++;
     }
-    chunk.rockInst.count = rCount;
-    chunk.rockInst.instanceMatrix.needsUpdate = true;
+    chunk.secondaryInst.count = rCount;
+    chunk.secondaryInst.instanceMatrix.needsUpdate = true;
 
-    // Roadway Edge Posts / Track Bollards / Neon Streetlights
-    let pCount = 0;
+    // Roadside Guardrails (Steel/Timber) or Glowing LED Streetlamps (Night Neon City)
+    let rsCount = 0;
     const minX = baseX - CHUNK_SIZE * 0.5;
     const maxX = baseX + CHUNK_SIZE * 0.5;
     const minZ = baseZ - CHUNK_SIZE * 0.5;
     const maxZ = baseZ + CHUNK_SIZE * 0.5;
-    const postScaleY = isCity ? 3.2 : 1.0;
 
-    for (let k = 0; k < 144 && pCount < POSTS_PER_CHUNK; k++) {
+    for (let k = 0; k < 144 && rsCount < ROADSIDE_PER_CHUNK; k++) {
       const th = (k / 144) * Math.PI * 2;
       const rr = getHighwayLoopRadius(th);
       for (const side of [-1, 1]) {
-        if (pCount >= POSTS_PER_CHUNK) break;
-        const px = Math.cos(th) * (rr + side * (ROAD_HALF_WIDTH + 2.2));
-        const pz = Math.sin(th) * (rr + side * (ROAD_HALF_WIDTH + 2.2));
+        if (rsCount >= ROADSIDE_PER_CHUNK) break;
+        const offset = ROAD_HALF_WIDTH + (isCity ? 2.4 : 2.3);
+        const px = Math.cos(th) * (rr + side * offset);
+        const pz = Math.sin(th) * (rr + side * offset);
         if (px < minX || px > maxX || pz < minZ || pz > maxZ) continue;
         const py = getTerrainHeight(px, pz);
+
         dummy.position.set(px, py, pz);
-        dummy.rotation.set(0, -th, 0);
-        dummy.scale.set(1, postScaleY, 1);
+        // Aim streetlamp arm inward toward road center; align guardrail tangent to road
+        dummy.rotation.set(0, isCity ? -th + (side > 0 ? Math.PI : 0) : -th, 0);
+        dummy.scale.set(1, 1, 1);
         dummy.updateMatrix();
-        chunk.postInst.setMatrixAt(pCount, dummy.matrix);
+        chunk.roadsideA.setMatrixAt(rsCount, dummy.matrix);
+        chunk.roadsideB.setMatrixAt(rsCount, dummy.matrix);
         chunk.colliders.push({ x: px, y: py, z: pz, radius: 0.44, type: 'guardrail' });
-        pCount++;
+        rsCount++;
       }
     }
 
     if (minX <= 14 && maxX >= -14) {
-      for (let pz = 20; pz <= 460 && pCount < POSTS_PER_CHUNK; pz += 32) {
+      for (let pz = 18; pz <= 462 && rsCount < ROADSIDE_PER_CHUNK; pz += 26) {
         if (pz < minZ || pz > maxZ) continue;
         for (const side of [-1, 1]) {
-          if (pCount >= POSTS_PER_CHUNK) break;
-          const px = side * (ROAD_HALF_WIDTH + 2.1);
+          if (rsCount >= ROADSIDE_PER_CHUNK) break;
+          const px = side * (ROAD_HALF_WIDTH + 2.35);
           const py = getTerrainHeight(px, pz);
           dummy.position.set(px, py, pz);
-          dummy.rotation.set(0, 0, 0);
-          dummy.scale.set(1, postScaleY, 1);
+          dummy.rotation.set(0, isCity ? (side > 0 ? Math.PI : 0) : 0, 0);
+          dummy.scale.set(1, 1, 1);
           dummy.updateMatrix();
-          chunk.postInst.setMatrixAt(pCount, dummy.matrix);
+          chunk.roadsideA.setMatrixAt(rsCount, dummy.matrix);
+          chunk.roadsideB.setMatrixAt(rsCount, dummy.matrix);
           chunk.colliders.push({ x: px, y: py, z: pz, radius: 0.44, type: 'guardrail' });
-          pCount++;
+          rsCount++;
         }
       }
     }
 
-    chunk.postInst.count = pCount;
-    chunk.postInst.instanceMatrix.needsUpdate = true;
+    chunk.roadsideA.count = rsCount;
+    chunk.roadsideB.count = rsCount;
+    chunk.roadsideA.instanceMatrix.needsUpdate = true;
+    chunk.roadsideB.instanceMatrix.needsUpdate = true;
   };
 
   let lastCenterCx = 99999;
@@ -977,10 +1371,24 @@ export function buildDriveEnvironment(initialEnv: DriveEnvironmentId = 'race_cir
     }
   };
 
-  const updateStreamingWorld = (worldX: number, worldZ: number, timeSec = 0) => {
-    if (oceanMesh.visible) {
-      oceanMesh.position.y = -1.35 + Math.sin(timeSec * 1.4) * 0.14;
+  const dummyCam = new THREE.Vector3();
+  const updateStreamingWorld = (worldX: number, worldZ: number, timeSec = 0, cameraPos?: THREE.Vector3) => {
+    if (oceanWater.mesh.visible) {
+      oceanWater.update(timeSec, cameraPos ?? dummyCam);
     }
+
+    // Subtle ocean-breeze sway on Coastal Highway palms
+    if (currentEnv === 'coastal_highway') {
+      const sway = Math.sin(timeSec * 1.45) * 0.025;
+      for (let i = 0; i < chunks.length; i++) {
+        chunks[i].primaryB.rotation.z = sway;
+      }
+    } else if (chunks[0].primaryB.rotation.z !== 0) {
+      for (let i = 0; i < chunks.length; i++) {
+        chunks[i].primaryB.rotation.z = 0;
+      }
+    }
+
     const cx = Math.round(worldX / CHUNK_SIZE);
     const cz = Math.round(worldZ / CHUNK_SIZE);
     if (cx === lastCenterCx && cz === lastCenterCz) return;
@@ -1019,8 +1427,8 @@ export function buildDriveEnvironment(initialEnv: DriveEnvironmentId = 'race_cir
     refreshColliders();
   };
 
-  // Tire Smoke / Snow / Sand / Neon Spray Particle System
-  const PARTICLE_COUNT = 260;
+  // Tire Smoke / Snow Spray / Sand Dust / Wet Mist Particle System
+  const PARTICLE_COUNT = 280;
   const partPos = new Float32Array(PARTICLE_COUNT * 3);
   const partVel = new Float32Array(PARTICLE_COUNT * 3);
   const partLife = new Float32Array(PARTICLE_COUNT);
@@ -1032,7 +1440,7 @@ export function buildDriveEnvironment(initialEnv: DriveEnvironmentId = 'race_cir
   partGeo.setAttribute('position', new THREE.BufferAttribute(partPos, 3));
   const partMat = new THREE.PointsMaterial({
     color: DRIVE_ENVIRONMENT_PRESETS[initialEnv].particleHex,
-    size: 0.38,
+    size: 0.44,
     transparent: true,
     opacity: DRIVE_ENVIRONMENT_PRESETS[initialEnv].particleOpacity,
     depthWrite: false,
@@ -1051,10 +1459,16 @@ export function buildDriveEnvironment(initialEnv: DriveEnvironmentId = 'race_cir
     partMat.color.setHex(preset.particleHex);
     partMat.opacity = preset.particleOpacity;
 
+    fx.clearSkidMarks();
     applyEnvMaterialStyles(envId);
+
+    // Rebuild road ribbon geometry so it conforms tightly to the new biome's terrain elevation!
+    roadGeo.dispose();
+    roadGeo = buildAsphaltRoadRibbonGeometry();
+    roadMesh.geometry = roadGeo;
+
     rebuildLandmarks(envId);
 
-    // Force immediate rebuild of all 9 active streaming chunks for the new world
     lastCenterCx = 99999;
     lastCenterCz = 99999;
     for (const ch of chunks) {
@@ -1068,20 +1482,20 @@ export function buildDriveEnvironment(initialEnv: DriveEnvironmentId = 'race_cir
   const emitParticle = (x: number, y: number, z: number, vx: number, vy: number, vz: number) => {
     const idx = cursor;
     cursor = (cursor + 1) % PARTICLE_COUNT;
-    partPos[idx * 3] = x + (Math.random() - 0.5) * 0.22;
+    partPos[idx * 3] = x + (Math.random() - 0.5) * 0.24;
     partPos[idx * 3 + 1] = y + 0.08;
-    partPos[idx * 3 + 2] = z + (Math.random() - 0.5) * 0.22;
-    partVel[idx * 3] = vx + (Math.random() - 0.5) * 1.1;
-    partVel[idx * 3 + 1] = vy + Math.random() * 0.9;
-    partVel[idx * 3 + 2] = vz + (Math.random() - 0.5) * 1.1;
-    partLife[idx] = 0.55 + Math.random() * 0.4;
+    partPos[idx * 3 + 2] = z + (Math.random() - 0.5) * 0.24;
+    partVel[idx * 3] = vx + (Math.random() - 0.5) * 1.15;
+    partVel[idx * 3 + 1] = vy + Math.random() * 0.95;
+    partVel[idx * 3 + 2] = vz + (Math.random() - 0.5) * 1.15;
+    partLife[idx] = 0.58 + Math.random() * 0.42;
   };
 
   const updateParticles = (dt: number) => {
     for (let i = 0; i < PARTICLE_COUNT; i++) {
       if (partLife[i] > 0) {
         partLife[i] -= dt;
-        partVel[i * 3 + 1] -= 5.8 * dt;
+        partVel[i * 3 + 1] -= 5.2 * dt;
         partPos[i * 3] += partVel[i * 3] * dt;
         partPos[i * 3 + 1] += partVel[i * 3 + 1] * dt;
         partPos[i * 3 + 2] += partVel[i * 3 + 2] * dt;
@@ -1094,7 +1508,11 @@ export function buildDriveEnvironment(initialEnv: DriveEnvironmentId = 'race_cir
   };
 
   const dispose = () => {
-    rampGeos.forEach((g) => g.dispose());
+    roadGeo.dispose();
+    oceanWater.dispose();
+    propGeos.dispose();
+    fx.dispose();
+    landmarkTempGeos.forEach((g) => g.dispose());
     disposableGeos.forEach((g) => g.dispose());
     disposableMats.forEach((m) => m.dispose());
   };
@@ -1103,6 +1521,7 @@ export function buildDriveEnvironment(initialEnv: DriveEnvironmentId = 'race_cir
     group,
     colliders,
     currentEnv,
+    fx,
     setEnvironment,
     updateStreamingWorld,
     emitParticle,
@@ -1117,7 +1536,6 @@ export function buildDriveEnvironment(initialEnv: DriveEnvironmentId = 'race_cir
   return envHandle;
 }
 
-// Keep alias exported
 export const buildSnowEnvironment = buildDriveEnvironment;
 
 export class DriveSimulator {
@@ -1138,6 +1556,9 @@ export class DriveSimulator {
   private elapsedSeconds = 0;
   private distanceMeters = 0;
   private wasOnRamp = false;
+  private lastGearNum = 0;
+  private prevThrottle = 0;
+  private upshiftPopTimer = 0;
 
   private audioCtx: AudioContext | null = null;
   private osc1: OscillatorNode | null = null;
@@ -1148,6 +1569,7 @@ export class DriveSimulator {
 
   private readonly camGoal = new THREE.Vector3();
   private readonly camLook = new THREE.Vector3();
+  private readonly sunVec = new THREE.Vector3();
 
   public getPosition(): { x: number; z: number } {
     return { x: this.x, z: this.z };
@@ -1251,7 +1673,11 @@ export class DriveSimulator {
     }
   }
 
-  public reset(vehicle: BuiltVehicle | null, camera?: THREE.PerspectiveCamera): void {
+  public reset(
+    vehicle: BuiltVehicle | null,
+    camera?: THREE.PerspectiveCamera,
+    worldEnv?: DriveWorldEnvironment | null
+  ): void {
     this.x = 0;
     this.z = 0;
     this.y = getTerrainHeight(0, 0);
@@ -1269,13 +1695,22 @@ export class DriveSimulator {
     this.elapsedSeconds = 0;
     this.distanceMeters = 0;
     this.wasOnRamp = false;
+    this.lastGearNum = 0;
+    this.prevThrottle = 0;
+    this.upshiftPopTimer = 0;
+
+    if (worldEnv) {
+      worldEnv.fx.clearSkidMarks();
+    }
 
     if (vehicle) {
       vehicle.root.position.set(0, this.y, 0);
       vehicle.root.rotation.set(0, 0, 0);
       for (const wn of vehicle.wheelNodes) {
-        wn.pivot.position.set(wn.localX, wn.baseY, wn.localZ);
+        const restY = typeof wn.pivot.userData.restY === 'number' ? wn.pivot.userData.restY : wn.baseY;
+        wn.pivot.position.y = restY;
         wn.pivot.rotation.y = 0;
+        wn.spin.rotation.x = 0;
       }
       if (camera) {
         camera.position.set(0, this.y + (vehicle.isMoto ? 2.0 : 2.75), -7.2);
@@ -1300,8 +1735,9 @@ export class DriveSimulator {
     const isMoto = vehicle.isMoto;
     const isEV = spec.engineType === 'electric';
     const envPreset = DRIVE_ENVIRONMENT_PRESETS[worldEnv.currentEnv];
+    const envVis = DRIVE_ENV_VISUALS[worldEnv.currentEnv];
 
-    worldEnv.updateStreamingWorld(this.x, this.z, opts.timeSec ?? this.elapsedSeconds);
+    worldEnv.updateStreamingWorld(this.x, this.z, opts.timeSec ?? this.elapsedSeconds, camera.position);
 
     const topSpeedKmh = Math.max(115, eff.topSpeedMph * 1.60934);
     const topSpeedMs = topSpeedKmh / 3.6;
@@ -1434,7 +1870,7 @@ export class DriveSimulator {
       }
     }
 
-    // Coastal ocean safety curb: don't let car drive deep into ocean floor
+    // Coastal ocean shoreline safety curb
     if (worldEnv.currentEnv === 'coastal_highway' && nx > 235) {
       nx = 235;
       if (this.vx > 0) this.vx *= -0.3;
@@ -1463,7 +1899,7 @@ export class DriveSimulator {
       this.elapsedSeconds += dt;
     }
 
-    // Vertical Jump Ramp Launch & Airborne Gravity + 4/2-Corner Wheel Rotation/Steering
+    // Ground Contact Probes + Real Wheel Pivots (preserving exact GLB pivot positions!)
     const wNodes = vehicle.wheelNodes;
     let avgH = 0;
     let frontH = 0;
@@ -1481,58 +1917,122 @@ export class DriveSimulator {
       (Math.abs(lateralVel) > 2.4 || (input.handbrake && Math.abs(forwardVel) > 4.0));
     const isAWD = spec.drivetrain.includes('AWD') || spec.drivetrain.includes('4WD');
 
-    for (let i = 0; i < wNodes.length; i++) {
-      const wn = wNodes[i];
-      const wx = this.x + wn.localX * newCos + wn.localZ * newSin;
-      const wz = this.z - wn.localX * newSin + wn.localZ * newCos;
-      const gh = getDrivableHeight(wx, wz);
+    if (wNodes.length > 0) {
+      for (let i = 0; i < wNodes.length; i++) {
+        const wn = wNodes[i];
+        const wx = this.x + wn.localX * newCos + wn.localZ * newSin;
+        const wz = this.z - wn.localX * newSin + wn.localZ * newCos;
+        const gh = getDrivableHeight(wx, wz);
 
-      avgH += gh;
-      if (wn.front) {
-        frontH += gh;
-        fCount++;
-      } else {
-        rearH += gh;
-        rCount++;
-      }
-      if (wn.side >= 0) {
-        leftH += gh;
-        lCount++;
-      }
-      if (wn.side <= 0) {
-        rightH += gh;
-        riCount++;
-      }
+        avgH += gh;
+        if (wn.front) {
+          frontH += gh;
+          fCount++;
+        } else {
+          rearH += gh;
+          rCount++;
+        }
+        if (wn.side >= 0) {
+          leftH += gh;
+          lCount++;
+        }
+        if (wn.side <= 0) {
+          rightH += gh;
+          riCount++;
+        }
 
-      wn.spin.rotation.x += (forwardVel / Math.max(0.2, wn.radius)) * dt;
-      if (wn.front) {
-        wn.pivot.rotation.y = this.steerAngle * 1.15;
-      }
+        // Rotate ONLY spinPivot.rotation.x and front steerPivot.rotation.y — never touch pivot X/Z
+        wn.spin.rotation.x += (forwardVel / Math.max(0.2, wn.radius)) * dt;
+        if (wn.front) {
+          wn.pivot.rotation.y = this.steerAngle * 1.15;
+        }
 
-      const driven = !wn.front || isAWD;
-      const sprayProb =
-        isCurrentlyAirborne || onAsphalt
-          ? isSliding && !isCurrentlyAirborne
-            ? 0.55
-            : 0
-          : isSliding
-            ? 0.88
-            : driven && Math.abs(forwardVel) > 2.2
-              ? Math.min(0.75, Math.abs(forwardVel) * 0.03)
-              : 0;
-      if (sprayProb > 0 && Math.random() < sprayProb) {
-        worldEnv.emitParticle(
-          wx,
-          gh,
-          wz,
-          -this.vx * 0.25,
-          0.7 + Math.abs(forwardVel) * 0.04 + (isSliding ? 0.5 : 0),
-          -this.vz * 0.25
-        );
+        const driven = !wn.front || isAWD;
+        const sprayProb =
+          isCurrentlyAirborne || onAsphalt
+            ? isSliding && !isCurrentlyAirborne
+              ? 0.62
+              : 0
+            : isSliding
+              ? 0.9
+              : driven && Math.abs(forwardVel) > 2.2
+                ? Math.min(0.75, Math.abs(forwardVel) * 0.03)
+                : 0;
+        if (sprayProb > 0 && Math.random() < sprayProb) {
+          worldEnv.emitParticle(
+            wx,
+            gh,
+            wz,
+            -this.vx * 0.25,
+            0.7 + Math.abs(forwardVel) * 0.04 + (isSliding ? 0.55 : 0),
+            -this.vz * 0.25
+          );
+        }
       }
+      avgH = avgH / wNodes.length;
+    } else {
+      // Single-mesh .glb (TRELLIS.2 / Tripo3D): sample virtual ground contact probes from spec.dims
+      const halfWb = Math.max(0.65, spec.dims.wheelbase * 0.5);
+      const halfTrk = isMoto ? 0 : Math.max(0.55, spec.dims.width * 0.42);
+      const virtualProbes: Array<{ lx: number; lz: number; front: boolean; side: number }> = isMoto
+        ? [
+            { lx: 0, lz: halfWb, front: true, side: 0 },
+            { lx: 0, lz: -halfWb, front: false, side: 0 },
+          ]
+        : [
+            { lx: halfTrk, lz: halfWb, front: true, side: 1 },
+            { lx: -halfTrk, lz: halfWb, front: true, side: -1 },
+            { lx: halfTrk, lz: -halfWb, front: false, side: 1 },
+            { lx: -halfTrk, lz: -halfWb, front: false, side: -1 },
+          ];
+
+      for (const p of virtualProbes) {
+        const wx = this.x + p.lx * newCos + p.lz * newSin;
+        const wz = this.z - p.lx * newSin + p.lz * newCos;
+        const gh = getDrivableHeight(wx, wz);
+
+        avgH += gh;
+        if (p.front) {
+          frontH += gh;
+          fCount++;
+        } else {
+          rearH += gh;
+          rCount++;
+        }
+        if (p.side >= 0) {
+          leftH += gh;
+          lCount++;
+        }
+        if (p.side <= 0) {
+          rightH += gh;
+          riCount++;
+        }
+
+        const driven = !p.front || isAWD;
+        const sprayProb =
+          isCurrentlyAirborne || onAsphalt
+            ? isSliding && !isCurrentlyAirborne
+              ? 0.62
+              : 0
+            : isSliding
+              ? 0.9
+              : driven && Math.abs(forwardVel) > 2.2
+                ? Math.min(0.75, Math.abs(forwardVel) * 0.03)
+                : 0;
+        if (sprayProb > 0 && Math.random() < sprayProb) {
+          worldEnv.emitParticle(
+            wx,
+            gh,
+            wz,
+            -this.vx * 0.25,
+            0.7 + Math.abs(forwardVel) * 0.04 + (isSliding ? 0.55 : 0),
+            -this.vz * 0.25
+          );
+        }
+      }
+      avgH = avgH / virtualProbes.length;
     }
 
-    avgH = wNodes.length > 0 ? avgH / wNodes.length : getDrivableHeight(this.x, this.z);
     const rampNow = getRampSurface(this.x, this.z);
     const rampAhead = getRampSurface(this.x + newSin * 1.2, this.z + newCos * 1.2);
 
@@ -1595,7 +2095,8 @@ export class DriveSimulator {
       this.rollAngle = THREE.MathUtils.damp(this.rollAngle, terrainRoll + bodyRoll, 7.5, dt);
     }
 
-    const maxTravel = isOffroad ? 0.28 : 0.18;
+    // Bounded GLB vertical suspension travel (±0.06m around restY) so wheels never detach or float above fenders
+    const maxTravel = vehicle.isGlb ? 0.06 : isOffroad ? 0.22 : 0.14;
     for (let i = 0; i < wNodes.length; i++) {
       const wn = wNodes[i];
       const wx = this.x + wn.localX * newCos + wn.localZ * newSin;
@@ -1603,9 +2104,14 @@ export class DriveSimulator {
       const localDiff = isAirborne ? -maxTravel * 0.72 : getDrivableHeight(wx, wz) - this.y;
       const targetTravel = THREE.MathUtils.clamp(localDiff * 0.68, -maxTravel, maxTravel);
       const prev = this.wheelTravel[i] ?? 0;
-      const next = THREE.MathUtils.damp(prev, targetTravel, 16.0, dt);
+      const next = THREE.MathUtils.clamp(
+        THREE.MathUtils.damp(prev, targetTravel, 16.0, dt),
+        -maxTravel,
+        maxTravel
+      );
       this.wheelTravel[i] = next;
-      wn.pivot.position.y = wn.baseY + next;
+      const restY = typeof wn.pivot.userData.restY === 'number' ? wn.pivot.userData.restY : wn.baseY;
+      wn.pivot.position.y = restY + next;
       suspSum += Math.abs(next);
     }
 
@@ -1613,8 +2119,15 @@ export class DriveSimulator {
     vehicle.root.rotation.order = 'YXZ';
     vehicle.root.rotation.set(this.pitchAngle, this.heading, this.rollAngle);
 
-    keyLight.position.set(this.x + 26, this.y + 42, this.z + 22);
+    // Align tight 2048x2048 directional shadow frustum cleanly along the environment's true sun/moon angle
+    this.sunVec.set(envVis.sunDir[0], envVis.sunDir[1], envVis.sunDir[2]).normalize();
+    keyLight.position.set(
+      this.x + this.sunVec.x * 46,
+      this.y + this.sunVec.y * 46,
+      this.z + this.sunVec.z * 46
+    );
     keyLight.target.position.set(this.x, this.y, this.z);
+    keyLight.target.updateMatrixWorld();
 
     this.collisionShake = THREE.MathUtils.damp(this.collisionShake, 0, 10.0, dt);
     this.impactFlash = Math.max(0, this.impactFlash - dt);
@@ -1660,19 +2173,23 @@ export class DriveSimulator {
     const speedMph = Math.round(speedKmhExact / 1.60934);
 
     let gear = 'N';
+    let gearNum = 0;
     let targetRpm = 0.12;
     if (forwardVel < -0.35) {
       gear = 'R';
+      gearNum = -1;
       targetRpm = Math.min(0.85, 0.22 + Math.abs(forwardVel) / 14);
     } else if (forwardVel > 0.4) {
       if (isEV) {
         gear = 'D';
+        gearNum = 1;
         targetRpm = Math.min(1.0, 0.14 + (speedKmhExact / topSpeedKmh) * 0.86);
       } else {
         const maxGears = isMoto ? 6 : 7;
         const ratio = Math.min(0.999, speedKmhExact / Math.max(90, topSpeedKmh));
         const g = Math.min(maxGears, Math.floor(ratio * maxGears) + 1);
         gear = String(g);
+        gearNum = g;
         const frac = ratio * maxGears - (g - 1);
         targetRpm = THREE.MathUtils.clamp(0.24 + frac * 0.72 + (throttle ? 0.08 : -0.05), 0.15, 0.99);
       }
@@ -1680,9 +2197,42 @@ export class DriveSimulator {
       targetRpm = 0.45;
     }
 
+    // Trigger exhaust flame pop on high-RPM upshift or sharp high-RPM throttle lift (ICE / Hybrid)
+    if (!isEV) {
+      const upshifted = gearNum > this.lastGearNum && this.lastGearNum >= 1 && this.rpmNorm > 0.68;
+      const throttleLiftPop = this.prevThrottle === 1 && throttle === 0 && this.rpmNorm > 0.72 && speedKmhExact > 55;
+      if (upshifted || throttleLiftPop) {
+        this.upshiftPopTimer = 0.22;
+      }
+    }
+    this.lastGearNum = gearNum;
+    this.prevThrottle = throttle;
+    this.upshiftPopTimer = Math.max(0, this.upshiftPopTimer - dt);
+
     this.rpmNorm = THREE.MathUtils.damp(this.rpmNorm, targetRpm, 9.0, dt);
     this.updateAudio(opts.audioEnabled, isEV, isMoto);
     worldEnv.updateParticles(dt);
+
+    // Update Contact Shadows, Dynamic Emissive Brake Lights, Volumetric Headlights, Exhaust Pops & Tire Skid Marks
+    const isBraking = Boolean(input.brakeReverse || input.handbrake);
+    worldEnv.fx.update({
+      vehicle,
+      x: this.x,
+      y: this.y,
+      z: this.z,
+      groundY: avgH,
+      heading: this.heading,
+      pitch: this.pitchAngle,
+      roll: this.rollAngle,
+      isNight: envPreset.isNight,
+      isBraking,
+      isSliding,
+      forwardSpeedMs: forwardVel,
+      rpmNorm: this.rpmNorm,
+      upshiftPopTimer: this.upshiftPopTimer,
+      dt,
+      getGroundHeight: getDrivableHeight,
+    });
 
     const avgSuspMm = wNodes.length > 0 ? Math.round((suspSum / wNodes.length) * 1000) : 0;
     let surfaceStatus = onAsphalt ? envPreset.roadSurfaceLabel : envPreset.offroadSurfaceLabel;

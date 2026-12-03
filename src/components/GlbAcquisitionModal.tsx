@@ -137,16 +137,29 @@ export const GlbAcquisitionModal: React.FC<GlbAcquisitionModalProps> = ({
       if (!(await isValidGltfBlob(file))) {
         throw new Error('Selected file is not a valid binary .glb or .gltf model.');
       }
-      const stats = await inspectGlbStats(file);
       await saveGlbBlob(vehicle.id, file, file.name);
-      setUploadStats({
-        fileName: file.name,
-        triangles: stats.triangles,
-        meshes: stats.meshes,
-        sizeMb: stats.sizeMb,
-        blob: file,
-      });
-      onGlbAttached(vehicle.id, `Loaded ${file.name} (${stats.triangles.toLocaleString()} tris)`);
+      const sizeMb = (file.size / (1024 * 1024)).toFixed(2);
+      if (file.size <= 8 * 1024 * 1024) {
+        const stats = await inspectGlbStats(file);
+        setUploadStats({
+          fileName: file.name,
+          triangles: stats.triangles,
+          meshes: stats.meshes,
+          sizeMb: stats.sizeMb,
+          blob: file,
+        });
+        onGlbAttached(vehicle.id, `Loaded ${file.name} (${stats.triangles.toLocaleString()} tris)`);
+      } else {
+        // Avoid double-parsing large high-poly GLBs; ShowroomScene loads directly with progress stages
+        setUploadStats({
+          fileName: file.name,
+          triangles: 0,
+          meshes: 1,
+          sizeMb,
+          blob: file,
+        });
+        onGlbAttached(vehicle.id, `Attached ${file.name} (${sizeMb} MB)`);
+      }
     } catch (err) {
       setUploadError(err instanceof Error ? err.message : 'Failed to parse .glb file.');
     } finally {

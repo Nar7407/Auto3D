@@ -202,6 +202,13 @@ export const MODE_MATS = {
     transparent: true,
     opacity: 0.92,
   }),
+  // Lightweight GPU wireframe fallback for high-poly (>60k triangles) GLB meshes (zero CPU EdgesGeometry cost)
+  wireframeFast: new THREE.MeshBasicMaterial({
+    color: 0x38bdf8,
+    wireframe: true,
+    transparent: true,
+    opacity: 0.72,
+  }),
   // Fresnel Ghosted Exterior Shell for X-Ray Mode
   xrayShell: createFresnelXrayShellMaterial(),
   // Color-Coded Thermal & Engineering X-Ray Subsystems
@@ -366,10 +373,54 @@ export function createVehicleMaterials(paint: PaintOption, spec: VehicleSpec): V
   };
 }
 
+const TEXTURE_SLOTS = [
+  'map',
+  'normalMap',
+  'roughnessMap',
+  'metalnessMap',
+  'emissiveMap',
+  'aoMap',
+  'bumpMap',
+  'alphaMap',
+  'displacementMap',
+  'lightMap',
+  'envMap',
+  'clearcoatMap',
+  'clearcoatNormalMap',
+  'clearcoatRoughnessMap',
+  'sheenColorMap',
+  'sheenRoughnessMap',
+  'specularColorMap',
+  'specularIntensityMap',
+  'transmissionMap',
+  'thicknessMap',
+] as const;
+
 export function disposeVehicle(built: BuiltVehicle | null): void {
   if (!built) return;
   const disposedGeos = new Set<THREE.BufferGeometry>();
   const disposedMats = new Set<THREE.Material>();
+  const disposedTexs = new Set<THREE.Texture>();
+  const sharedTexs = cachedTextures
+    ? new Set<THREE.Texture>(Object.values(cachedTextures))
+    : new Set<THREE.Texture>();
+
+  const disposeMatAndTextures = (m: THREE.Material | null | undefined) => {
+    if (!m || SHARED_MAT_SET.has(m) || disposedMats.has(m)) return;
+    const rec = m as unknown as Record<string, unknown>;
+    for (const slot of TEXTURE_SLOTS) {
+      const t = rec[slot];
+      if (t && (t as THREE.Texture).isTexture) {
+        const tex = t as THREE.Texture;
+        if (!sharedTexs.has(tex) && !disposedTexs.has(tex)) {
+          tex.dispose();
+          disposedTexs.add(tex);
+        }
+      }
+    }
+    m.dispose();
+    disposedMats.add(m);
+  };
 
   built.root.traverse((obj) => {
     if ((obj as THREE.Mesh).isMesh || (obj as THREE.LineSegments).isLineSegments) {
@@ -380,28 +431,26 @@ export function disposeVehicle(built: BuiltVehicle | null): void {
       }
       const mats = Array.isArray(renderable.material) ? renderable.material : [renderable.material];
       for (const m of mats) {
-        if (m && !SHARED_MAT_SET.has(m) && !disposedMats.has(m)) {
-          m.dispose();
-          disposedMats.add(m);
-        }
+        disposeMatAndTextures(m);
       }
     }
   });
 
   for (const m of Object.values(built.mats)) {
-    if (m && !SHARED_MAT_SET.has(m) && !disposedMats.has(m)) {
-      m.dispose();
-      disposedMats.add(m);
-    }
+    disposeMatAndTextures(m);
   }
 
   for (const item of built.meshMeta) {
     const arr = Array.isArray(item.origMat) ? item.origMat : [item.origMat];
     for (const m of arr) {
-      if (m && !SHARED_MAT_SET.has(m) && !disposedMats.has(m)) {
-        m.dispose();
-        disposedMats.add(m);
-      }
+      disposeMatAndTextures(m);
+    }
+  }
+
+  for (const line of built.wireLines) {
+    if (line.geometry && !disposedGeos.has(line.geometry)) {
+      line.geometry.dispose();
+      disposedGeos.add(line.geometry);
     }
   }
 

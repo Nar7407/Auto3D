@@ -337,13 +337,15 @@ export function computeSmartExplodeOffsets(
 }
 
 /**
- * Attaches crisp CAD-grade 16° EdgesGeometry overlays to all meshes in each sub-assembly
- * and populates `meshMeta` & `wireLines` for instant Showcase / Wireframe / X-Ray switching.
+ * Populates `meshMeta` and optionally attaches crisp CAD-grade EdgesGeometry overlays.
+ * For `.glb` models, pass `skipEdges = true` so load never blocks the main thread;
+ * edges are generated lazily on first Wireframe activation (or skipped for >60k tris).
  */
 export function decorateWireframeAndMeta(
   parts: Record<SubAssemblyKey, THREE.Group>,
   subDefs: SubAssemblyDef[],
-  edgeAngleDeg = 16
+  edgeAngleDeg = 16,
+  skipEdges = false
 ): {
   wireLines: THREE.LineSegments[];
   meshMeta: BuiltVehicle['meshMeta'];
@@ -369,23 +371,54 @@ export function decorateWireframeAndMeta(
         xrayRole: def.xrayRole,
       });
 
-      // Cap high-poly GLB wireframe edge angle slightly higher so CAD lines stay crisp & readable
-      const vertCount = mesh.geometry?.attributes?.position?.count ?? 0;
-      const angle = vertCount > 18000 ? 22 : edgeAngleDeg;
-      try {
-        const edgesGeo = new THREE.EdgesGeometry(mesh.geometry, angle);
-        const line = new THREE.LineSegments(edgesGeo, MODE_MATS.wireLine);
-        line.visible = false;
-        line.renderOrder = 2;
-        mesh.add(line);
-        wireLines.push(line);
-      } catch {
-        // Skip malformed non-indexed degenerate geometry safely
+      if (!skipEdges) {
+        const vertCount = mesh.geometry?.attributes?.position?.count ?? 0;
+        const angle = vertCount > 18000 ? 22 : edgeAngleDeg;
+        try {
+          const edgesGeo = new THREE.EdgesGeometry(mesh.geometry, angle);
+          const line = new THREE.LineSegments(edgesGeo, MODE_MATS.wireLine);
+          line.visible = false;
+          line.renderOrder = 2;
+          mesh.add(line);
+          wireLines.push(line);
+        } catch {
+          // Skip malformed non-indexed degenerate geometry safely
+        }
       }
     }
   }
 
   return { wireLines, meshMeta };
+}
+
+/**
+ * Lazily builds `EdgesGeometry` overlays ONLY when Wireframe mode is requested
+ * AND total model triangles are <= 60,000. Models above 60,000 triangles use lightweight
+ * `material.wireframe = true` (`MODE_MATS.wireframeFast`) so the browser never hangs.
+ */
+function ensureLazyWireframeEdges(built: BuiltVehicle): void {
+  if (built.wireEdgesBuilt) return;
+  built.wireEdgesBuilt = true;
+
+  if (built.meshTelemetry.triangles > 60000) {
+    return;
+  }
+
+  for (const item of built.meshMeta) {
+    const mesh = item.mesh;
+    const vertCount = mesh.geometry?.attributes?.position?.count ?? 0;
+    const angle = vertCount > 18000 ? 24 : 18;
+    try {
+      const edgesGeo = new THREE.EdgesGeometry(mesh.geometry, angle);
+      const line = new THREE.LineSegments(edgesGeo, MODE_MATS.wireLine);
+      line.visible = false;
+      line.renderOrder = 2;
+      mesh.add(line);
+      built.wireLines.push(line);
+    } catch {
+      // Skip degenerate geometry safely
+    }
+  }
 }
 
 /**
@@ -467,6 +500,7 @@ export function buildVehicleModel(
     paintMaterials: [mats.paint],
     mats,
     wireLines,
+    wireEdgesBuilt: true,
     meshMeta,
   };
 }
@@ -481,6 +515,11 @@ export function applyVehicleViewMode(
   const filters = opts.xrayFilters;
   const isolateKey = opts.isolatePartKey ?? null;
   const explodeAmt = opts.explodeAmount ?? 0;
+  const useFastGpuWireframe = built.meshTelemetry.triangles > 60000;
+
+  if (isWire) {
+    ensureLazyWireframeEdges(built);
+  }
 
   for (const line of built.wireLines) {
     const parentMesh = line.parent as THREE.Mesh | null;
@@ -493,7 +532,7 @@ export function applyVehicleViewMode(
       line.visible = false;
       continue;
     }
-    line.visible = isWire;
+    line.visible = isWire && !useFastGpuWireframe;
   }
 
   for (const item of built.meshMeta) {
@@ -512,7 +551,7 @@ export function applyVehicleViewMode(
     }
 
     if (isWire) {
-      item.mesh.material = MODE_MATS.wireFill;
+      item.mesh.material = useFastGpuWireframe ? MODE_MATS.wireframeFast : MODE_MATS.wireFill;
       item.mesh.castShadow = false;
     } else if (isXray) {
       item.mesh.castShadow = false;

@@ -300,6 +300,7 @@ export interface BuiltVehicle {
   paintMaterials: Array<THREE.MeshStandardMaterial | THREE.MeshPhysicalMaterial>;
   mats: VehicleMaterialSet;
   wireLines: THREE.LineSegments[];
+  wireEdgesBuilt?: boolean;
   meshMeta: Array<{
     mesh: THREE.Mesh;
     partKey: SubAssemblyKey;

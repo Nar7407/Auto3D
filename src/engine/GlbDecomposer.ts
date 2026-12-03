@@ -21,18 +21,86 @@ import {
   decorateWireframeAndMeta,
 } from './VehicleFactory';
 
-function classifyMeshByNameAndBounds(
+/**
+ * Checks whether a baked mesh (already in vehicle-root local space with the vehicle at (0,0,0))
+ * is a genuine, individual rolling road wheel rather than a steering wheel, wheel arch,
+ * spare tire, brake light, or a monolithic combined multi-wheel mesh.
+ */
+function isGenuineIndividualWheelMesh(
   mesh: THREE.Mesh,
   localBox: THREE.Box3,
   overallSize: THREE.Vector3,
   isMoto: boolean
+): boolean {
+  const n = `${mesh.name} ${(mesh.parent && mesh.parent.name) || ''}`.toLowerCase();
+  const mat = Array.isArray(mesh.material) ? mesh.material[0] : mesh.material;
+  const matName = (mat?.name || '').toLowerCase();
+  const combined = `${n} ${matName}`;
+
+  // Strict exclusions: interior steering wheels, fenders/arches, spare wheels, brake lights, etc.
+  if (
+    /steer|steering|wheel_?arch|wheel_?well|wheelhouse|fender|mudguard|mudflap|flywheel|spare|brake_?light|tail_?light|spoiler|hood|bonnet|roof|door|seat|dash|mirror|windshield|glass|window/.test(
+      combined
+    )
+  ) {
+    return false;
+  }
+
+  const center = new THREE.Vector3();
+  const size = new THREE.Vector3();
+  localBox.getCenter(center);
+  localBox.getSize(size);
+
+  const safeH = Math.max(0.2, overallSize.y);
+  const safeL = Math.max(0.5, overallSize.z);
+  const safeW = Math.max(0.25, overallSize.x);
+
+  // Must sit in the lower chassis wheel zone (never up near the hood/roof/cabin)
+  if (center.y > safeH * 0.50 || localBox.min.y > safeH * 0.24) {
+    return false;
+  }
+
+  // Must be compact like a SINGLE wheel — rejects combined 4-wheel meshes spanning width or wheelbase!
+  if (size.z > safeL * 0.36) return false;
+  if (size.y > safeH * 0.62) return false;
+  if (!isMoto && size.x > safeW * 0.42) return false;
+  if (isMoto && size.x > safeW * 0.72) return false;
+
+  // Reject tiny specks or degenerate sliver geometry
+  if (size.y < safeH * 0.10 || size.z < safeL * 0.04) return false;
+
+  const hasWheelName = /wheel|tire|tyre|rim|rotor|hub|spoke|tread|alloy/.test(combined);
+  if (hasWheelName) {
+    // Still require wheel to be plausibly positioned near front/rear axles
+    const normAbsZ = Math.abs(center.z) / (safeL * 0.5);
+    const normAbsX = Math.abs(center.x) / (safeW * 0.5);
+    if (isMoto) return normAbsZ > 0.22;
+    return normAbsZ > 0.18 && normAbsX > 0.35;
+  }
+
+  // Spatial heuristic fallback for unnamed multi-part wheel meshes
+  const normAbsZ = Math.abs(center.z) / (safeL * 0.5);
+  const normAbsX = Math.abs(center.x) / (safeW * 0.5);
+  const aspectYZ = size.y / Math.max(0.01, size.z);
+  const looksCircular = aspectYZ > 0.72 && aspectYZ < 1.38;
+  if (!looksCircular) return false;
+
+  if (isMoto) {
+    return center.y < safeH * 0.44 && normAbsZ > 0.40;
+  }
+  return center.y < safeH * 0.42 && normAbsX > 0.52 && normAbsZ > 0.28;
+}
+
+function classifyNonWheelMesh(
+  mesh: THREE.Mesh,
+  localBox: THREE.Box3,
+  overallSize: THREE.Vector3
 ): SubAssemblyKey {
   const n = `${mesh.name} ${(mesh.parent && mesh.parent.name) || ''}`.toLowerCase();
   const mat = Array.isArray(mesh.material) ? mesh.material[0] : mesh.material;
   const matName = (mat?.name || '').toLowerCase();
   const combined = `${n} ${matName}`;
 
-  if (/wheel|tire|tyre|rim|brake|caliper|rotor|hub|spoke/.test(combined)) return 'wheels';
   if (/glass|window|windshield|windscreen|canopy|visor|interior|seat|cockpit|dash|steer|cabin/.test(combined)) {
     return 'cabin';
   }
@@ -41,29 +109,17 @@ function classifyMeshByNameAndBounds(
   }
   if (/engine|motor|turbo|cylinder|manifold|block|powertrain/.test(combined)) return 'engine';
   if (/battery|fuel|tank|radiator|cooler/.test(combined)) return 'battery';
-  if (/susp|shock|spring|fork|damper|wishbone|swingarm/.test(combined)) return 'suspension';
-  if (/chassis|frame|underbody|floor|sill|axle|driveline/.test(combined)) return 'frame';
+  if (/susp|shock|spring|fork|damper|wishbone|swingarm|caliper/.test(combined)) return 'suspension';
+  if (/chassis|frame|underbody|floor|sill|axle|driveline|wheel|tire|tyre/.test(combined)) return 'frame';
 
-  // Spatial heuristic fallback
   const center = new THREE.Vector3();
-  const size = new THREE.Vector3();
   localBox.getCenter(center);
-  localBox.getSize(size);
-
   const normY = center.y / Math.max(0.1, overallSize.y);
   const normAbsZ = Math.abs(center.z) / Math.max(0.1, overallSize.z * 0.5);
-  const normAbsX = Math.abs(center.x) / Math.max(0.1, overallSize.x * 0.5);
 
-  if (
-    normY < 0.36 &&
-    size.y < overallSize.y * 0.65 &&
-    ((isMoto && normAbsZ > 0.38) || (!isMoto && normAbsX > 0.42 && normAbsZ > 0.25))
-  ) {
-    return 'wheels';
-  }
   if (normY > 0.66) return 'cabin';
-  if (normY < 0.18) return 'frame';
-  if (normAbsZ > 0.72) return 'aero';
+  if (normY < 0.16) return 'frame';
+  if (normAbsZ > 0.74) return 'aero';
   return 'body';
 }
 
@@ -80,226 +136,13 @@ function isLikelyBodyPaintMaterial(mat: THREE.Material, partKey: SubAssemblyKey)
   if (/paint|body|carpaint|coat|shell|fairing|exterior|chassis_paint|primary/.test(n)) {
     return true;
   }
-  // If the material has no diffuse map (solid color) or is metallic glossy, allow tinting
   return !mat.map;
-}
-
-/**
- * Spatial triangle splitter for single-mesh or low-mesh-count GLBs (e.g. TRELLIS.2, Tripo3D, Meshy).
- * Partitions triangles in normalized vehicle coordinates into distinct sub-assemblies so
- * Exploded View, Wireframe, X-Ray, and Drive Mode spinning wheels work seamlessly!
- */
-function splitSingleMeshSpatially(
-  sourceMeshes: THREE.Mesh[],
-  overallBox: THREE.Box3,
-  isMoto: boolean,
-  parts: Record<SubAssemblyKey, THREE.Group>,
-  wheelNodes: WheelNode[],
-  paintMaterials: Array<THREE.MeshStandardMaterial | THREE.MeshPhysicalMaterial>
-): void {
-  const size = new THREE.Vector3();
-  overallBox.getSize(size);
-  const halfL = Math.max(0.5, size.z * 0.5);
-  const halfW = Math.max(0.25, size.x * 0.5);
-  const H = Math.max(0.5, size.y);
-
-  type BucketKey =
-    | 'wheel_fl'
-    | 'wheel_fr'
-    | 'wheel_rl'
-    | 'wheel_rr'
-    | 'wheel_f'
-    | 'wheel_r'
-    | 'cabin'
-    | 'aero'
-    | 'frame'
-    | 'body';
-
-  const vA = new THREE.Vector3();
-  const vB = new THREE.Vector3();
-  const vC = new THREE.Vector3();
-  const centroid = new THREE.Vector3();
-
-  for (const srcMesh of sourceMeshes) {
-    srcMesh.updateWorldMatrix(true, false);
-    const geom = srcMesh.geometry.index ? srcMesh.geometry.toNonIndexed() : srcMesh.geometry.clone();
-    geom.applyMatrix4(srcMesh.matrixWorld);
-
-    const posAttr = geom.attributes.position as THREE.BufferAttribute;
-    const normAttr = geom.attributes.normal as THREE.BufferAttribute | undefined;
-    const uvAttr = geom.attributes.uv as THREE.BufferAttribute | undefined;
-
-    const buckets: Record<
-      BucketKey,
-      { pos: number[]; norm: number[]; uv: number[] }
-    > = {
-      wheel_fl: { pos: [], norm: [], uv: [] },
-      wheel_fr: { pos: [], norm: [], uv: [] },
-      wheel_rl: { pos: [], norm: [], uv: [] },
-      wheel_rr: { pos: [], norm: [], uv: [] },
-      wheel_f: { pos: [], norm: [], uv: [] },
-      wheel_r: { pos: [], norm: [], uv: [] },
-      cabin: { pos: [], norm: [], uv: [] },
-      aero: { pos: [], norm: [], uv: [] },
-      frame: { pos: [], norm: [], uv: [] },
-      body: { pos: [], norm: [], uv: [] },
-    };
-
-    const triCount = Math.floor(posAttr.count / 3);
-    const frontWheelZ = halfL * (isMoto ? 0.54 : 0.46);
-    const rearWheelZ = -halfL * (isMoto ? 0.54 : 0.46);
-    const wheelZoneR = isMoto ? halfL * 0.34 : halfL * 0.25;
-    const wheelMaxY = H * (isMoto ? 0.52 : 0.48);
-
-    for (let t = 0; t < triCount; t++) {
-      const i0 = t * 3;
-      const i1 = t * 3 + 1;
-      const i2 = t * 3 + 2;
-
-      vA.fromBufferAttribute(posAttr, i0);
-      vB.fromBufferAttribute(posAttr, i1);
-      vC.fromBufferAttribute(posAttr, i2);
-      centroid.copy(vA).add(vB).add(vC).multiplyScalar(1 / 3);
-
-      let target: BucketKey = 'body';
-
-      if (isMoto) {
-        if (centroid.y < wheelMaxY && Math.abs(centroid.z - frontWheelZ) < wheelZoneR && centroid.z > 0.15) {
-          target = 'wheel_f';
-        } else if (centroid.y < wheelMaxY && Math.abs(centroid.z - rearWheelZ) < wheelZoneR && centroid.z < -0.15) {
-          target = 'wheel_r';
-        } else if (centroid.y > H * 0.68) {
-          target = 'cabin';
-        } else if (centroid.z < -halfL * 0.52 || centroid.z > halfL * 0.58) {
-          target = 'aero';
-        } else if (centroid.y < H * 0.28) {
-          target = 'frame';
-        }
-      } else {
-        const nearOuterX = Math.abs(centroid.x) > halfW * 0.56;
-        const inWheelY = centroid.y < wheelMaxY;
-        if (inWheelY && nearOuterX && Math.abs(centroid.z - frontWheelZ) < wheelZoneR) {
-          target = centroid.x >= 0 ? 'wheel_fl' : 'wheel_fr';
-        } else if (inWheelY && nearOuterX && Math.abs(centroid.z - rearWheelZ) < wheelZoneR) {
-          target = centroid.x >= 0 ? 'wheel_rl' : 'wheel_rr';
-        } else if (centroid.y > H * 0.62 && Math.abs(centroid.z) < halfL * 0.52) {
-          target = 'cabin';
-        } else if (centroid.y < H * 0.16) {
-          target = 'frame';
-        } else if (centroid.z > halfL * 0.72 || centroid.z < -halfL * 0.72) {
-          target = 'aero';
-        }
-      }
-
-      const b = buckets[target];
-      for (const idx of [i0, i1, i2]) {
-        b.pos.push(posAttr.getX(idx), posAttr.getY(idx), posAttr.getZ(idx));
-        if (normAttr) {
-          b.norm.push(normAttr.getX(idx), normAttr.getY(idx), normAttr.getZ(idx));
-        }
-        if (uvAttr) {
-          b.uv.push(uvAttr.getX(idx), uvAttr.getY(idx));
-        }
-      }
-    }
-
-    const baseMat = Array.isArray(srcMesh.material) ? srcMesh.material[0] : srcMesh.material;
-    const clonedBodyMat = baseMat ? baseMat.clone() : new THREE.MeshStandardMaterial({ color: 0x94a3b8 });
-    if (
-      clonedBodyMat instanceof THREE.MeshStandardMaterial ||
-      clonedBodyMat instanceof THREE.MeshPhysicalMaterial
-    ) {
-      if (!clonedBodyMat.map) {
-        paintMaterials.push(clonedBodyMat);
-      }
-    }
-
-    const makeSubMesh = (bKey: BucketKey): THREE.Mesh | null => {
-      const b = buckets[bKey];
-      if (b.pos.length < 9) return null;
-      const g = new THREE.BufferGeometry();
-      g.setAttribute('position', new THREE.Float32BufferAttribute(b.pos, 3));
-      if (b.norm.length === b.pos.length) {
-        g.setAttribute('normal', new THREE.Float32BufferAttribute(b.norm, 3));
-      } else {
-        g.computeVertexNormals();
-      }
-      if (b.uv.length === (b.pos.length / 3) * 2) {
-        g.setAttribute('uv', new THREE.Float32BufferAttribute(b.uv, 2));
-      }
-      const m = new THREE.Mesh(g, bKey === 'body' ? clonedBodyMat : baseMat.clone());
-      m.castShadow = true;
-      m.receiveShadow = true;
-      m.name = `${srcMesh.name || 'mesh'}_${bKey}`;
-      return m;
-    };
-
-    // Add non-wheel buckets to sub-assembly groups
-    const nonWheelKeys: Array<[BucketKey, SubAssemblyKey]> = [
-      ['body', 'body'],
-      ['cabin', 'cabin'],
-      ['aero', 'aero'],
-      ['frame', 'frame'],
-    ];
-    for (const [bk, pk] of nonWheelKeys) {
-      const m = makeSubMesh(bk);
-      if (m) parts[pk].add(m);
-    }
-
-    // Wrap each wheel bucket around its own center so it spins & steers authentically in Drive Mode
-    const wheelBuckets: Array<{ key: BucketKey; front: boolean; side: number }> = isMoto
-      ? [
-          { key: 'wheel_f', front: true, side: 0 },
-          { key: 'wheel_r', front: false, side: 0 },
-        ]
-      : [
-          { key: 'wheel_fl', front: true, side: 1 },
-          { key: 'wheel_fr', front: true, side: -1 },
-          { key: 'wheel_rl', front: false, side: 1 },
-          { key: 'wheel_rr', front: false, side: -1 },
-        ];
-
-    for (const wb of wheelBuckets) {
-      const m = makeSubMesh(wb.key);
-      if (!m) continue;
-      m.geometry.computeBoundingBox();
-      const bb = m.geometry.boundingBox;
-      if (!bb) continue;
-      const wc = new THREE.Vector3();
-      const ws = new THREE.Vector3();
-      bb.getCenter(wc);
-      bb.getSize(ws);
-
-      // Re-center wheel geometry around (0,0,0) so spin.rotation.x rotates cleanly around axle
-      m.geometry.translate(-wc.x, -wc.y, -wc.z);
-
-      const pivot = new THREE.Group();
-      pivot.position.copy(wc);
-      const spin = new THREE.Group();
-      spin.add(m);
-      pivot.add(spin);
-      parts.wheels.add(pivot);
-
-      wheelNodes.push({
-        pivot,
-        spin,
-        localX: wc.x,
-        localZ: wc.z,
-        baseY: wc.y,
-        radius: Math.max(0.24, ws.y * 0.5),
-        front: wb.front,
-        side: wb.side,
-      });
-    }
-
-    geom.dispose();
-  }
 }
 
 /**
  * Injects authentic scaled internal powertrain, EV battery/fuel cell, chassis rails, and suspension
  * coilovers inside `.glb` models so X-Ray and Exploded View reveal rich engineering internals
- * while remaining completely hidden (`userData.internalOnly = true`) during Showcase mode.
+ * while remaining completely hidden (`userData.internalOnly = true`) during Showcase & Drive Mode.
  */
 function injectInternalPowertrainForGlb(
   spec: VehicleSpec,
@@ -431,14 +274,56 @@ function injectInternalPowertrainForGlb(
     });
     parts.suspension.add(suspGroup);
   }
+
+  // For single-mesh / high-poly fast-path GLBs where `parts.wheels` has no separated wheel child nodes,
+  // inject lightweight modular brake rotor + wheel hub assemblies (`internalOnly = true`) so X-Ray
+  // and Exploded View show complete rolling/braking internals while Showcase & Drive Mode stay 100% intact!
+  if (parts.wheels.children.length === 0) {
+    const wheelInternalGroup = new THREE.Group();
+    const wheelCoords: Array<[number, number, number]> = isMoto
+      ? [
+          [0, r, frontZ],
+          [0, r, rearZ],
+        ]
+      : [
+          [track, r, frontZ],
+          [-track, r, frontZ],
+          [track, r, rearZ],
+          [-track, r, rearZ],
+        ];
+    const rotorGeo = new THREE.CylinderGeometry(r * 0.56, r * 0.56, 0.04, 18);
+    rotorGeo.rotateZ(Math.PI / 2);
+    const ringGeo = new THREE.TorusGeometry(r * 0.82, r * 0.14, 10, 22);
+    ringGeo.rotateY(Math.PI / 2);
+    const caliperGeo = new THREE.BoxGeometry(0.1, r * 0.32, r * 0.22);
+
+    for (const [wx, wy, wz] of wheelCoords) {
+      const wg = new THREE.Group();
+      wg.position.set(wx, wy, wz);
+      const rotor = new THREE.Mesh(rotorGeo, mats.chrome);
+      const rim = new THREE.Mesh(ringGeo, mats.alloy);
+      const caliper = new THREE.Mesh(caliperGeo, mats.caliper);
+      caliper.position.set(0, r * 0.12, -r * 0.34);
+      wg.add(rotor, rim, caliper);
+      wheelInternalGroup.add(wg);
+    }
+    wheelInternalGroup.traverse((o) => {
+      if ((o as THREE.Mesh).isMesh) o.userData.internalOnly = true;
+    });
+    parts.wheels.add(wheelInternalGroup);
+  }
 }
 
 /**
- * Converts a normalized GLTF/GLB Scene into a complete `BuiltVehicle` supporting:
- * - Case A: Multi-part GLBs (`meshCount > 2`) with semantic & spatial classification + wheel pivots
- * - Case B: Single-mesh GLBs (`meshCount <= 2`, e.g. TRELLIS.2 / Tripo3D / Meshy) via spatial triangle splitting
- * - Internal Powertrain & Suspension injection for X-Ray & Exploded View
- * - Live factory paint swatch tinting + CAD Wireframe + Drive Mode spinning/steering wheels
+ * Converts a normalized GLTF/GLB Scene (already centered in X/Z and grounded at y = 0)
+ * into a complete `BuiltVehicle`:
+ * - Multi-part GLBs (`meshCount > 2`): wraps each genuine individual wheel corner in clean
+ *   `steerPivot -> spinPivot` wrapper groups positioned at the wheel's exact bounding-box center
+ *   `wheelCenter` in `root` local space, with the wheel geometry centered at `(0, 0, 0)` inside
+ *   `spinPivot` and `pivot.userData.restX/restY/restZ` locked to exact rest coordinates.
+ * - Single-mesh GLBs (`meshCount <= 2`, e.g. TRELLIS.2 / Tripo3D / Meshy) or GLBs without
+ *   separated wheel child nodes: keeps the unified `.glb` mesh 100% intact in `parts.body`
+ *   without detaching or spawning floating wheel meshes on top of the vehicle!
  */
 export function decomposeGlbToBuiltVehicle(
   glbScene: THREE.Object3D,
@@ -460,14 +345,18 @@ export function decomposeGlbToBuiltVehicle(
     root.add(parts[def.key]);
   }
 
-  // Collect all source meshes from the already-normalized GLB scene
   glbScene.updateMatrixWorld(true);
   const rawMeshes: THREE.Mesh[] = [];
+  let totalTriangles = 0;
   glbScene.traverse((obj) => {
     if ((obj as THREE.Mesh).isMesh) {
       const m = obj as THREE.Mesh;
-      if (m.geometry && m.geometry.attributes.position && m.geometry.attributes.position.count >= 3) {
+      const pos = m.geometry?.attributes?.position;
+      if (pos && pos.count >= 3) {
         rawMeshes.push(m);
+        totalTriangles += m.geometry.index
+          ? Math.floor(m.geometry.index.count / 3)
+          : Math.floor(pos.count / 3);
       }
     }
   });
@@ -479,11 +368,24 @@ export function decomposeGlbToBuiltVehicle(
   const wheelNodes: WheelNode[] = [];
   const paintMaterials: Array<THREE.MeshStandardMaterial | THREE.MeshPhysicalMaterial> = [mats.paint];
 
-  if (rawMeshes.length <= 2) {
-    // CASE B: Single-Mesh / Monolithic GLB (TRELLIS.2 / Tripo3D / Meshy)
-    splitSingleMeshSpatially(rawMeshes, overallBox, isMoto, parts, wheelNodes, paintMaterials);
+  // Fast-Path Decomposition (<200ms):
+  // For high-poly GLBs (> 40,000 triangles, e.g. TRELLIS.2 or raw Sketchfab exports) OR monolithic single-mesh GLBs,
+  // keep the normalized GLB hierarchy intact in `parts.body` WITHOUT cloning/transforming hundreds of thousands
+  // of vertices on the CPU, and inject lightweight internal modular assemblies for X-Ray & Exploded View.
+  if (totalTriangles > 40000 || rawMeshes.length <= 2) {
+    for (const src of rawMeshes) {
+      src.castShadow = true;
+      src.receiveShadow = true;
+      const matArr = Array.isArray(src.material) ? src.material : [src.material];
+      for (const mm of matArr) {
+        if (mm && isLikelyBodyPaintMaterial(mm, 'body')) {
+          paintMaterials.push(mm as THREE.MeshStandardMaterial | THREE.MeshPhysicalMaterial);
+        }
+      }
+    }
+    parts.body.add(glbScene);
   } else {
-    // CASE A: Multi-Part GLB
+    // Low/Medium-Poly Multi-Part GLB: bake each child mesh into vehicle-root rest space (0, 0, 0)
     const wheelBuckets: Array<{
       mesh: THREE.Mesh;
       center: THREE.Vector3;
@@ -497,7 +399,10 @@ export function decomposeGlbToBuiltVehicle(
       bakedGeo.computeBoundingBox();
 
       const localBox = bakedGeo.boundingBox || new THREE.Box3();
-      const partKey = classifyMeshByNameAndBounds(src, localBox, overallSize, isMoto);
+      const isWheel = isGenuineIndividualWheelMesh(src, localBox, overallSize, isMoto);
+      const partKey: SubAssemblyKey = isWheel
+        ? 'wheels'
+        : classifyNonWheelMesh(src, localBox, overallSize);
 
       const clonedMat = Array.isArray(src.material)
         ? src.material.map((mm) => mm.clone())
@@ -528,9 +433,12 @@ export function decomposeGlbToBuiltVehicle(
       }
     }
 
-    // Group wheel meshes by quadrant (FL, FR, RL, RR or F, R for bikes) around true local pivots
+    // Group individual wheel corner meshes cleanly into FL/FR/RL/RR (or F/R for bikes)
     type CornerId = 'fl' | 'fr' | 'rl' | 'rr' | 'f' | 'r';
-    const cornerMap = new Map<CornerId, Array<{ mesh: THREE.Mesh; center: THREE.Vector3; size: THREE.Vector3 }>>();
+    const cornerMap = new Map<
+      CornerId,
+      Array<{ mesh: THREE.Mesh; center: THREE.Vector3; size: THREE.Vector3 }>
+    >();
 
     for (const wb of wheelBuckets) {
       let cid: CornerId;
@@ -546,6 +454,7 @@ export function decomposeGlbToBuiltVehicle(
       cornerMap.set(cid, list);
     }
 
+    // Wrap each verified corner wheel cluster in `steerPivot -> spinPivot` at exact `wheelCenter`
     for (const [cid, items] of cornerMap.entries()) {
       const combinedBox = new THREE.Box3();
       for (const it of items) {
@@ -557,71 +466,62 @@ export function decomposeGlbToBuiltVehicle(
       combinedBox.getCenter(wc);
       combinedBox.getSize(ws);
 
-      const pivot = new THREE.Group();
-      pivot.position.copy(wc);
-      const spin = new THREE.Group();
-      pivot.add(spin);
+      // Final safety check: if combined corner cluster is abnormally tall/long/high (not a compact wheel),
+      // leave its meshes stationary inside `parts.frame` so they NEVER detach or float!
+      const isCompactWheel =
+        ws.z <= overallSize.z * 0.38 &&
+        ws.y <= overallSize.y * 0.65 &&
+        wc.y <= overallSize.y * 0.50 &&
+        combinedBox.min.y <= overallSize.y * 0.25;
+
+      if (!isCompactWheel) {
+        for (const it of items) {
+          parts.frame.add(it.mesh);
+        }
+        continue;
+      }
+
+      const steerPivot = new THREE.Group();
+      steerPivot.name = `wheel_steer_${cid}`;
+      steerPivot.position.copy(wc);
+      steerPivot.userData.restX = wc.x;
+      steerPivot.userData.restY = wc.y;
+      steerPivot.userData.restZ = wc.z;
+
+      const spinPivot = new THREE.Group();
+      spinPivot.name = `wheel_spin_${cid}`;
+      steerPivot.add(spinPivot);
 
       for (const it of items) {
+        // Center geometry at (0,0,0) inside spinPivot so rest world coords === exact original .glb coords!
         it.mesh.geometry.translate(-wc.x, -wc.y, -wc.z);
-        spin.add(it.mesh);
+        spinPivot.add(it.mesh);
       }
-      parts.wheels.add(pivot);
+      parts.wheels.add(steerPivot);
 
       wheelNodes.push({
-        pivot,
-        spin,
+        pivot: steerPivot,
+        spin: spinPivot,
         localX: wc.x,
         localZ: wc.z,
         baseY: wc.y,
-        radius: Math.max(0.24, ws.y * 0.5),
+        radius: Math.max(0.22, ws.y * 0.5),
         front: cid === 'f' || cid === 'fl' || cid === 'fr',
         side: cid === 'fl' || cid === 'rl' ? 1 : cid === 'fr' || cid === 'rr' ? -1 : 0,
       });
     }
   }
 
-  // Fallback synthetic wheel nodes if a GLB has unusual bounding dimensions so Drive Mode still rides smoothly
-  if (wheelNodes.length === 0) {
-    const fz = spec.dims.wheelbase * 0.5;
-    const rz = -spec.dims.wheelbase * 0.5;
-    const r = spec.dims.wheelRadius;
-    const trk = isMoto ? 0 : spec.dims.width * 0.44;
-    const fallbackCoords = isMoto
-      ? [
-          { x: 0, z: fz, front: true, side: 0 },
-          { x: 0, z: rz, front: false, side: 0 },
-        ]
-      : [
-          { x: trk, z: fz, front: true, side: 1 },
-          { x: -trk, z: fz, front: true, side: -1 },
-          { x: trk, z: rz, front: false, side: 1 },
-          { x: -trk, z: rz, front: false, side: -1 },
-        ];
-    for (const fc of fallbackCoords) {
-      const pivot = new THREE.Group();
-      pivot.position.set(fc.x, r, fc.z);
-      const spin = new THREE.Group();
-      pivot.add(spin);
-      parts.wheels.add(pivot);
-      wheelNodes.push({
-        pivot,
-        spin,
-        localX: fc.x,
-        localZ: fc.z,
-        baseY: r,
-        radius: r,
-        front: fc.front,
-        side: fc.side,
-      });
-    }
-  }
+  // Note: If wheelNodes.length === 0 (e.g. single-mesh TRELLIS.2 / Tripo3D GLB), we deliberately
+  // DO NOT spawn detached synthetic wheel meshes on top of the body. DriveSimulator samples
+  // virtual ground contact probes directly from `spec.dims` while keeping the unified mesh intact!
 
-  // Inject authentic internal powertrain & suspension (hidden in Showcase, revealed in X-Ray & Exploded View)
+  // Inject authentic internal powertrain & suspension (hidden in Showcase & Drive Mode, revealed in X-Ray & Exploded View)
   injectInternalPowertrainForGlb(spec, parts, mats, isMoto);
 
   computeSmartExplodeOffsets(parts, subDefs, isMoto);
-  const { wireLines, meshMeta } = decorateWireframeAndMeta(parts, subDefs, 18);
+  // NEVER generate EdgesGeometry on GLB load (lazy on Wireframe click, skipped for >60k triangles)
+  const { wireLines, meshMeta } = decorateWireframeAndMeta(parts, subDefs, 18, true);
   const partInfos = buildPartInspectionInfos(spec, isMoto);
   const meshTelemetry = computeMeshTelemetry(root, spec, true);
 
@@ -638,6 +538,7 @@ export function decomposeGlbToBuiltVehicle(
     paintMaterials,
     mats,
     wireLines,
+    wireEdgesBuilt: false,
     meshMeta,
   };
 }

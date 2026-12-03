@@ -4,7 +4,11 @@ import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 import { RectAreaLightUniformsLib } from 'three/examples/jsm/lights/RectAreaLightUniformsLib.js';
 import { resolveVehicleGlb } from '../services/glbStorageService';
-import { loadGlbBlobAsBuiltVehicle } from '../services/ModelLoaderService';
+import {
+  loadGlbBlobAsBuiltVehicle,
+  preloadModelDecoders,
+  type GlbLoadStage,
+} from '../services/ModelLoaderService';
 import type {
   BuiltVehicle,
   DriveControlsInput,
@@ -19,8 +23,11 @@ import type {
 } from '../types/vehicle';
 import { disposeVehicle, getSharedTextures, MODE_MATS } from './materials';
 import {
+  DRIVE_ENV_VISUALS,
+  DriveEnvironmentPMREMManager,
+} from './physics/DriveEnvironmentPBR';
+import {
   buildDriveEnvironment,
-  DRIVE_ENVIRONMENT_PRESETS,
   DriveSimulator,
   type DriveWorldEnvironment,
 } from './physics/DriveSimulator';
@@ -193,8 +200,12 @@ export const ShowroomScene: React.FC<ShowroomSceneProps> = ({
   const svgRef = useRef<SVGSVGElement | null>(null);
   const labelsRef = useRef<HTMLDivElement | null>(null);
   const [dragHover, setDragHover] = useState(false);
+  const [glbLoadStage, setGlbLoadStage] = useState<GlbLoadStage | null>(null);
 
   const sceneRef = useRef<THREE.Scene | null>(null);
+  const rendererRef = useRef<THREE.WebGLRenderer | null>(null);
+  const studioEnvRtRef = useRef<THREE.WebGLRenderTarget | null>(null);
+  const drivePmremRef = useRef<DriveEnvironmentPMREMManager | null>(null);
   const cameraRef = useRef<THREE.PerspectiveCamera | null>(null);
   const controlsRef = useRef<OrbitControls | null>(null);
   const builtRef = useRef<BuiltVehicle | null>(null);
@@ -204,6 +215,7 @@ export const ShowroomScene: React.FC<ShowroomSceneProps> = ({
   const driveWorldRef = useRef<DriveWorldEnvironment | null>(null);
   const hemiLightRef = useRef<THREE.HemisphereLight | null>(null);
   const keyLightRef = useRef<THREE.DirectionalLight | null>(null);
+  const rimLightRef = useRef<THREE.DirectionalLight | null>(null);
   const driveSimRef = useRef<DriveSimulator>(new DriveSimulator());
   const isSoftGlRef = useRef<boolean>(false);
 
@@ -389,17 +401,34 @@ export const ShowroomScene: React.FC<ShowroomSceneProps> = ({
 
   const applyDriveEnvironmentLighting = (envId: DriveEnvironmentId) => {
     const scene = sceneRef.current;
+    const renderer = rendererRef.current;
     const hemi = hemiLightRef.current;
     const key = keyLightRef.current;
+    const rim = rimLightRef.current;
+    const pmremMgr = drivePmremRef.current;
     if (!scene || !hemi || !key) return;
-    const preset = DRIVE_ENVIRONMENT_PRESETS[envId];
-    scene.background = new THREE.Color(preset.skyHex);
-    scene.fog = new THREE.FogExp2(preset.fogHex, preset.fogDensity);
-    hemi.color.setHex(preset.hemiSky);
-    hemi.groundColor.setHex(preset.hemiGround);
-    hemi.intensity = preset.hemiIntensity;
-    key.color.setHex(preset.sunColor);
-    key.intensity = preset.sunIntensity;
+
+    const vis = DRIVE_ENV_VISUALS[envId];
+    if (pmremMgr) {
+      const entry = pmremMgr.getEnvEntry(envId);
+      scene.environment = entry.envRT.texture;
+      scene.background = entry.skyTexture;
+    } else {
+      scene.background = new THREE.Color(vis.fogHex);
+    }
+    scene.fog = new THREE.FogExp2(vis.fogHex, vis.fogDensity);
+    hemi.color.setHex(vis.hemiSky);
+    hemi.groundColor.setHex(vis.hemiGround);
+    hemi.intensity = vis.hemiIntensity;
+    key.color.setHex(vis.dirLightColor);
+    key.intensity = vis.dirLightIntensity;
+    if (rim) {
+      rim.intensity = vis.hasNeonHorizon ? 0.42 : 0.2;
+      rim.color.setHex(vis.hasNeonHorizon ? 0x38bdf8 : vis.hemiSky);
+    }
+    if (renderer) {
+      renderer.toneMappingExposure = vis.exposure;
+    }
   };
 
   // 1. Initialize Three.js WebGLRenderer, Studio Lights, Environment & Animation Loop once
@@ -428,25 +457,35 @@ export const ShowroomScene: React.FC<ShowroomSceneProps> = ({
       antialias: !isSoft,
       powerPreference: 'high-performance',
     });
-    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, isSoft ? 1 : 2));
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, isSoft ? 1 : 1.5));
     renderer.setSize(container.clientWidth, container.clientHeight);
     renderer.outputColorSpace = THREE.SRGBColorSpace;
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    renderer.toneMappingExposure = 1.15;
+    renderer.toneMappingExposure = 1.05;
     renderer.shadowMap.enabled = !isSoft;
     renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    renderer.shadowMap.autoUpdate = false;
+    renderer.shadowMap.needsUpdate = true;
     renderer.domElement.style.display = 'block';
     renderer.domElement.style.width = '100%';
     renderer.domElement.style.height = '100%';
     renderer.domElement.style.touchAction = 'none';
     container.appendChild(renderer.domElement);
+    rendererRef.current = renderer;
+
+    // Preload singleton DRACOLoader (WASM Web Workers), MeshoptDecoder, and KTX2Loader once at startup
+    preloadModelDecoders(renderer);
 
     const pmrem = new THREE.PMREMGenerator(renderer);
     const roomEnv = new RoomEnvironment();
     const envRT = pmrem.fromScene(roomEnv, 0.04);
     scene.environment = envRT.texture;
+    studioEnvRtRef.current = envRT;
     roomEnv.dispose();
     pmrem.dispose();
+
+    const drivePmrem = new DriveEnvironmentPMREMManager(renderer);
+    drivePmremRef.current = drivePmrem;
 
     const controls = new OrbitControls(camera, renderer.domElement);
     controls.enableDamping = true;
@@ -462,7 +501,7 @@ export const ShowroomScene: React.FC<ShowroomSceneProps> = ({
     });
     controlsRef.current = controls;
 
-    // 3-Point Studio Lighting + RectAreaLight Softboxes
+    // 3-Point Studio Lighting + RectAreaLight Softboxes (upgraded to 2048x2048 PCFSoftShadowMap)
     const hemi = new THREE.HemisphereLight(0xdbeafe, 0x1e2430, 0.85);
     scene.add(hemi);
     hemiLightRef.current = hemi;
@@ -470,14 +509,16 @@ export const ShowroomScene: React.FC<ShowroomSceneProps> = ({
     const key = new THREE.DirectionalLight(0xfff5e4, 2.15);
     key.position.set(7.5, 11.5, 6.5);
     key.castShadow = !isSoft;
-    key.shadow.mapSize.set(1024, 1024);
+    key.shadow.mapSize.set(2048, 2048);
     key.shadow.camera.left = -6.5;
     key.shadow.camera.right = 6.5;
     key.shadow.camera.top = 6.5;
     key.shadow.camera.bottom = -6.5;
     key.shadow.camera.near = 1;
     key.shadow.camera.far = 36;
-    key.shadow.bias = -0.0005;
+    key.shadow.bias = -0.00025;
+    key.shadow.normalBias = 0.025;
+    key.shadow.radius = 2.5;
     scene.add(key);
     scene.add(key.target);
     keyLightRef.current = key;
@@ -485,6 +526,7 @@ export const ShowroomScene: React.FC<ShowroomSceneProps> = ({
     const rim = new THREE.DirectionalLight(0xbfdbfe, 0.95);
     rim.position.set(-7.5, 6.0, -7.0);
     scene.add(rim);
+    rimLightRef.current = rim;
 
     const softboxes = new THREE.Group();
     if (!isSoft) {
@@ -704,6 +746,10 @@ export const ShowroomScene: React.FC<ShowroomSceneProps> = ({
             );
           }
 
+          if (Math.abs(e - prevE) > 0.001) {
+            renderer.shadowMap.needsUpdate = true;
+          }
+
           const showLabels = e > 0.14 && !p.driving;
           const w = container.clientWidth;
           const h = container.clientHeight;
@@ -792,6 +838,7 @@ export const ShowroomScene: React.FC<ShowroomSceneProps> = ({
         windRigRef.current = null;
       }
       driveWorld.dispose();
+      drivePmrem.dispose();
       floorGeo.dispose();
       floorMat.dispose();
       shadowPlaneGeo.dispose();
@@ -816,6 +863,7 @@ export const ShowroomScene: React.FC<ShowroomSceneProps> = ({
       if (builtRef.current && builtRef.current !== nextBuilt) {
         scene.remove(builtRef.current.root);
         disposeVehicle(builtRef.current);
+        rendererRef.current?.renderLists.dispose();
       }
       builtRef.current = nextBuilt;
       scene.add(nextBuilt.root);
@@ -828,6 +876,9 @@ export const ShowroomScene: React.FC<ShowroomSceneProps> = ({
       });
       rebuildExplodeLabels(nextBuilt);
       rebuildWindTunnelForVehicle(scene, nextBuilt.spec);
+      if (rendererRef.current) {
+        rendererRef.current.shadowMap.needsUpdate = true;
+      }
 
       onVehicleLoadedRef.current({
         isGlb: nextBuilt.isGlb,
@@ -836,7 +887,7 @@ export const ShowroomScene: React.FC<ShowroomSceneProps> = ({
       });
 
       if (propsRef.current.driving) {
-        driveSimRef.current.reset(nextBuilt, cameraRef.current ?? undefined);
+        driveSimRef.current.reset(nextBuilt, cameraRef.current ?? undefined, driveWorldRef.current);
       } else if (shouldFrame) {
         frameCamera(nextBuilt.isMoto);
       }
@@ -846,7 +897,7 @@ export const ShowroomScene: React.FC<ShowroomSceneProps> = ({
     const procedural = buildVehicleModel(vehicle, paintIndex, trimIndex, builtRef.current);
     mountBuilt(procedural, true);
 
-    // Step B: Async-check IndexedDB -> /models/{id}.glb and swap cleanly if a real `.glb` exists
+    // Step B: Async-check IndexedDB -> /models/{id}.glb and swap cleanly with non-blocking stage indicator
     void (async () => {
       try {
         const resolved = await resolveVehicleGlb(vehicle);
@@ -854,7 +905,10 @@ export const ShowroomScene: React.FC<ShowroomSceneProps> = ({
         const glbBuilt = await loadGlbBlobAsBuiltVehicle(
           resolved.blob,
           vehicle,
-          propsRef.current.paintIndex
+          propsRef.current.paintIndex,
+          (stage) => {
+            if (!cancelled) setGlbLoadStage(stage);
+          }
         );
         if (cancelled) {
           disposeVehicle(glbBuilt);
@@ -863,11 +917,14 @@ export const ShowroomScene: React.FC<ShowroomSceneProps> = ({
         mountBuilt(glbBuilt, false);
       } catch {
         // Keep procedural model cleanly if GLB parsing fails
+      } finally {
+        if (!cancelled) setGlbLoadStage(null);
       }
     })();
 
     return () => {
       cancelled = true;
+      setGlbLoadStage(null);
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [vehicle, trimIndex, glbVersion]);
@@ -888,6 +945,9 @@ export const ShowroomScene: React.FC<ShowroomSceneProps> = ({
       isolatePartKey: exploded ? isolatePartKey : null,
       explodeAmount: exploded ? explodeAmount : 0,
     });
+    if (rendererRef.current) {
+      rendererRef.current.shadowMap.needsUpdate = true;
+    }
     if (windRigRef.current) {
       windRigRef.current.group.visible = !driving && viewMode === 'wireframe' && windTunnel;
     }
@@ -936,16 +996,20 @@ export const ShowroomScene: React.FC<ShowroomSceneProps> = ({
       }
       applyDriveEnvironmentLighting(driveEnvironment);
 
-      camera.far = 1400;
+      camera.far = 1600;
       camera.updateProjectionMatrix();
-      key.shadow.camera.left = -28;
-      key.shadow.camera.right = 28;
-      key.shadow.camera.top = 28;
-      key.shadow.camera.bottom = -28;
-      key.shadow.camera.far = 110;
+      if (rendererRef.current) {
+        rendererRef.current.shadowMap.autoUpdate = true;
+      }
+      key.shadow.camera.left = -19;
+      key.shadow.camera.right = 19;
+      key.shadow.camera.top = 19;
+      key.shadow.camera.bottom = -19;
+      key.shadow.camera.near = 1;
+      key.shadow.camera.far = 115;
       key.shadow.camera.updateProjectionMatrix();
 
-      driveSimRef.current.reset(built, camera);
+      driveSimRef.current.reset(built, camera, driveWorld);
       driveSimRef.current.initAudio();
     } else {
       driveSimRef.current.stopAudio();
@@ -955,8 +1019,16 @@ export const ShowroomScene: React.FC<ShowroomSceneProps> = ({
       controls.enabled = true;
       controls.autoRotate = turntable && !isSoftGlRef.current;
 
+      if (studioEnvRtRef.current) {
+        scene.environment = studioEnvRtRef.current.texture;
+      }
       scene.background = STUDIO_BG.clone();
       scene.fog = new THREE.FogExp2(STUDIO_BG.getHex(), 0.022);
+      if (rendererRef.current) {
+        rendererRef.current.toneMappingExposure = 1.05;
+        rendererRef.current.shadowMap.autoUpdate = false;
+        rendererRef.current.shadowMap.needsUpdate = true;
+      }
       hemi.color.setHex(0xdbeafe);
       hemi.groundColor.setHex(0x1e2430);
       hemi.intensity = 0.85;
@@ -968,8 +1040,13 @@ export const ShowroomScene: React.FC<ShowroomSceneProps> = ({
       key.shadow.camera.right = 6.5;
       key.shadow.camera.top = 6.5;
       key.shadow.camera.bottom = -6.5;
+      key.shadow.camera.near = 1;
       key.shadow.camera.far = 36;
       key.shadow.camera.updateProjectionMatrix();
+      if (rimLightRef.current) {
+        rimLightRef.current.color.setHex(0xbfdbfe);
+        rimLightRef.current.intensity = 0.95;
+      }
 
       camera.fov = 42;
       camera.far = 500;
@@ -979,8 +1056,10 @@ export const ShowroomScene: React.FC<ShowroomSceneProps> = ({
         built.root.position.set(0, 0, 0);
         built.root.rotation.set(0, 0, 0);
         for (const wn of built.wheelNodes) {
-          wn.pivot.position.set(wn.localX, wn.baseY, wn.localZ);
+          const restY = typeof wn.pivot.userData.restY === 'number' ? wn.pivot.userData.restY : wn.baseY;
+          wn.pivot.position.y = restY;
           wn.pivot.rotation.y = 0;
+          wn.spin.rotation.x = 0;
         }
         applyVehicleViewMode(built, viewMode, {
           xrayFilters,
@@ -1013,7 +1092,7 @@ export const ShowroomScene: React.FC<ShowroomSceneProps> = ({
   // 8. Reset Drive Pose trigger
   useEffect(() => {
     if (resetSignal > 0 && driving) {
-      driveSimRef.current.reset(builtRef.current, cameraRef.current ?? undefined);
+      driveSimRef.current.reset(builtRef.current, cameraRef.current ?? undefined, driveWorldRef.current);
     }
   }, [resetSignal, driving]);
 
@@ -1041,6 +1120,19 @@ export const ShowroomScene: React.FC<ShowroomSceneProps> = ({
       onDrop={handleDrop}
     >
       <div ref={containerRef} className="w-full h-full" />
+
+      {/* Non-Blocking Staged .glb Loading Indicator */}
+      {glbLoadStage && (
+        <div className="pointer-events-none fixed inset-0 z-30 flex items-center justify-center">
+          <div className="flex items-center gap-3 px-4 py-2.5 rounded-2xl bg-[#0d1119]/92 border border-orange-500/45 shadow-2xl backdrop-blur-md">
+            <span className="h-4 w-4 rounded-full border-2 border-orange-400 border-t-transparent animate-spin" />
+            <div className="flex flex-col">
+              <span className="text-xs font-semibold tracking-wide text-white">{glbLoadStage}</span>
+              <span className="text-[10px] text-slate-400">{vehicle.name}</span>
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* Drag-and-Drop .glb Visual Frame */}
       {dragHover && !driving && (
