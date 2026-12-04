@@ -3,6 +3,7 @@ import { AISettingsModal, type SettingsTab } from './components/AISettingsModal'
 import { BottomConfigurator } from './components/BottomConfigurator';
 import { DriveHud } from './components/DriveHud';
 import { GarageDrawer } from './components/GarageDrawer';
+import { GarageModal } from './components/GarageModal';
 import { GlbAcquisitionModal } from './components/GlbAcquisitionModal';
 import { InspectionOverlays } from './components/InspectionOverlays';
 import { TopHeader } from './components/TopHeader';
@@ -22,7 +23,9 @@ import {
   deleteGlbVariant,
   isValidGltfBlob,
   listGlbVariantsByVehicle,
+  listVehicleThumbnails,
   renameGlbVariant,
+  type StoredVehicleThumbnail,
 } from './services/glbStorageService';
 import { loadTextTo3DConfig, saveTextTo3DConfig } from './services/TextTo3DService';
 import type {
@@ -51,6 +54,18 @@ import type {
 
 const CUSTOM_VEHICLES_KEY = 'atelier_motor_custom_vehicles_v1';
 const SHINE_MODE_KEY = 'atelier_motor_shine_mode_v1';
+const FAVORITES_KEY = 'atelier_motor_favorites_v1';
+
+function loadPersistedFavorites(): string[] {
+  try {
+    const raw = localStorage.getItem(FAVORITES_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? parsed.filter((x): x is string => typeof x === 'string') : [];
+  } catch {
+    return [];
+  }
+}
 
 const CAMERA_CYCLE_ORDER: DriveCameraMode[] = ['chase', 'hood', 'orbit', 'wheel'];
 const DRIVE_MODE_CYCLE_ORDER: DriveModeId[] = ['comfort', 'sport', 'track'];
@@ -249,6 +264,14 @@ export default function App() {
   const [xrayStyle, setXrayStyle] = useState<XRayVisualStyle>('structural');
   const [turntable] = useState<boolean>(true);
   const [drawerOpen, setDrawerOpen] = useState<boolean>(false);
+  const [garageOpen, setGarageOpen] = useState<boolean>(false);
+  const [favoriteIds, setFavoriteIds] = useState<string[]>(() => loadPersistedFavorites());
+  const [paintIndexByVehicle, setPaintIndexByVehicle] = useState<Record<string, number>>(() => ({
+    [initial.current.vehicle.id]: initial.current.paintIndex,
+  }));
+  const [thumbnailsByVehicle, setThumbnailsByVehicle] = useState<
+    Record<string, StoredVehicleThumbnail>
+  >({});
 
   // Driving Mode State
   const [driving, setDriving] = useState<boolean>(false);
@@ -303,7 +326,47 @@ export default function App() {
 
   useEffect(() => {
     void refreshVariants();
+    void listVehicleThumbnails().then(setThumbnailsByVehicle);
   }, [refreshVariants]);
+
+  const handleToggleFavorite = useCallback((vehicleId: string) => {
+    setFavoriteIds((prev) => {
+      const exists = prev.includes(vehicleId);
+      const next = exists ? prev.filter((id) => id !== vehicleId) : [vehicleId, ...prev];
+      try {
+        localStorage.setItem(FAVORITES_KEY, JSON.stringify(next));
+      } catch {
+        // ignore storage quota errors
+      }
+      return next;
+    });
+  }, []);
+
+  const handleSelectVehiclePaint = useCallback(
+    (vehicleId: string, nextPaintIdx: number) => {
+      setPaintIndexByVehicle((prev) => ({ ...prev, [vehicleId]: nextPaintIdx }));
+      if (vehicleId === selectedVehicle.id) {
+        setPaintIndex(nextPaintIdx);
+      }
+    },
+    [selectedVehicle.id]
+  );
+
+  const handleThumbnailCaptured = useCallback(
+    (vehicleId: string, dataUrl: string, isGlb: boolean, paintHex: string) => {
+      setThumbnailsByVehicle((prev) => ({
+        ...prev,
+        [vehicleId]: {
+          id: vehicleId,
+          dataUrl,
+          isGlb,
+          paintHex,
+          updatedAt: Date.now(),
+        },
+      }));
+    },
+    []
+  );
 
   const activeVehicleVariants = variantsByVehicle[selectedVehicle.id] || [];
   const activeVariantId =
@@ -408,6 +471,7 @@ export default function App() {
       if (e.key === 'Escape') {
         if (glbModalOpen) setGlbModalOpen(false);
         else if (settingsOpen) setSettingsOpen(false);
+        else if (garageOpen) setGarageOpen(false);
         else if (drawerOpen) setDrawerOpen(false);
         else if (focusedMicroNode) setFocusedMicroNode(null);
         else if (selectedPartKey) {
@@ -432,17 +496,25 @@ export default function App() {
       window.removeEventListener('keydown', onKeyDown);
       window.removeEventListener('keyup', onKeyUp);
     };
-  }, [driving, settingsOpen, glbModalOpen, drawerOpen, selectedPartKey, focusedMicroNode, showToast]);
+  }, [driving, settingsOpen, glbModalOpen, garageOpen, drawerOpen, selectedPartKey, focusedMicroNode, showToast]);
 
-  const handleSelectVehicle = useCallback((spec: VehicleSpec) => {
-    setDriving(false);
-    setSelectedVehicle(spec);
-    setPaintIndex(0);
-    setTrimIndex(0);
-    setSelectedPartKey(null);
-    setIsolatePartKey(null);
-    setFocusedMicroNode(null);
-  }, []);
+  const handleSelectVehicle = useCallback(
+    (spec: VehicleSpec, forcedPaintIdx?: number) => {
+      const resolvedPaint =
+        typeof forcedPaintIdx === 'number'
+          ? Math.max(0, Math.min(Math.max(0, spec.paints.length - 1), forcedPaintIdx))
+          : paintIndexByVehicle[spec.id] ?? 0;
+      setDriving(false);
+      setSelectedVehicle(spec);
+      setPaintIndex(resolvedPaint);
+      setPaintIndexByVehicle((prev) => ({ ...prev, [spec.id]: resolvedPaint }));
+      setTrimIndex(0);
+      setSelectedPartKey(null);
+      setIsolatePartKey(null);
+      setFocusedMicroNode(null);
+    },
+    [paintIndexByVehicle]
+  );
 
   const handleCategoryChange = useCallback(
     (cat: VehicleCategory) => {
@@ -714,6 +786,7 @@ export default function App() {
         onMicroNodeFocus={handleMicroNodeFocus}
         onExplodeAmountSync={setExplodeAmount}
         onVehicleLoaded={setLoadedInfo}
+        onThumbnailCaptured={handleThumbnailCaptured}
         onDropGlbFiles={(files) => void handleDropGlbFiles(files)}
       />
 
@@ -731,6 +804,7 @@ export default function App() {
             aiConfig={aiConfig}
             variantsByVehicle={variantsByVehicle}
             onOpenDrawer={() => setDrawerOpen(true)}
+            onOpenGarage={() => setGarageOpen(true)}
             onSelectVehicle={handleSelectVehicle}
             onBuildCustom={handleBuildCustom}
             onOpenGlbModal={(q) => {
@@ -787,7 +861,7 @@ export default function App() {
             onClose={() => setDrawerOpen(false)}
             onCategoryChange={handleCategoryChange}
             onSelectVehicle={handleSelectVehicle}
-            onSelectPaint={setPaintIndex}
+            onSelectPaint={(idx) => handleSelectVehiclePaint(selectedVehicle.id, idx)}
             onSelectTrim={setTrimIndex}
             onSelectVariant={handleSelectVariant}
             onRenameVariant={(variant, nextLabel) => void handleRenameVariant(variant, nextLabel)}
@@ -970,6 +1044,40 @@ export default function App() {
           onTouchControl={handleTouchControl}
         />
       )}
+
+      {/* Forza Horizon-Style Full-Screen Visual Garage Gallery Modal */}
+      <GarageModal
+        open={garageOpen}
+        catalog={catalog}
+        activeVehicle={selectedVehicle}
+        activePaintIndex={paintIndex}
+        paintIndexByVehicle={paintIndexByVehicle}
+        variantsByVehicle={variantsByVehicle}
+        thumbnailsByVehicle={thumbnailsByVehicle}
+        favoriteIds={favoriteIds}
+        onClose={() => setGarageOpen(false)}
+        onToggleFavorite={handleToggleFavorite}
+        onSelectVehiclePaint={handleSelectVehiclePaint}
+        onSelectAndEnterShowroom={(spec, pIdx) => {
+          handleSelectVehicle(spec, pIdx);
+          setGarageOpen(false);
+          showToast(`Loaded ${spec.name} into Showroom`);
+        }}
+        onDriveNow={(spec, pIdx) => {
+          handleSelectVehicle(spec, pIdx);
+          setGarageOpen(false);
+          setExploded(false);
+          setViewMode('showcase');
+          setDriving(true);
+          showToast(`Driving ${spec.name} — WASD to Drive · Space Handbrake`);
+        }}
+        onAttachGlbForVehicle={(spec) => {
+          handleSelectVehicle(spec);
+          setGarageOpen(false);
+          setGlbInitialQuery(spec.name);
+          setGlbModalOpen(true);
+        }}
+      />
 
       {/* 4-Source @glb Multi-Variant & Creator Studio Acquisition Modal */}
       <GlbAcquisitionModal

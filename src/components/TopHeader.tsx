@@ -4,6 +4,7 @@ import {
   Cpu,
   Expand,
   Grid3x3,
+  LayoutGrid,
   Menu,
   PackagePlus,
   Search,
@@ -30,6 +31,7 @@ interface TopHeaderProps {
   aiConfig: AIProviderConfig;
   variantsByVehicle: Record<string, GlbVariant[]>;
   onOpenDrawer: () => void;
+  onOpenGarage: () => void;
   onSelectVehicle: (spec: VehicleSpec) => void;
   onBuildCustom: (query: string) => void;
   onOpenGlbModal: (initialQuery?: string) => void;
@@ -96,6 +98,7 @@ export const TopHeader: React.FC<TopHeaderProps> = ({
   aiConfig,
   variantsByVehicle,
   onOpenDrawer,
+  onOpenGarage,
   onSelectVehicle,
   onBuildCustom,
   onOpenGlbModal,
@@ -168,26 +171,26 @@ export const TopHeader: React.FC<TopHeaderProps> = ({
   };
 
   return (
-    <header className="fixed top-0 left-0 right-0 z-30 pointer-events-none px-3 pt-2.5 sm:px-4 sm:pt-3">
-      <div className="max-w-[1640px] mx-auto flex items-center gap-2 pointer-events-auto">
-        {/* Left: Hamburger Menu Button (Opens Slide-Out Garage, Categories, Variants, Paints & Trims Drawer) */}
+    <header className="fixed top-0 left-0 right-0 z-30 pointer-events-none px-2.5 pt-2.5 sm:px-4 sm:pt-3">
+      <div className="max-w-[1680px] mx-auto flex items-center gap-1.5 sm:gap-2 flex-nowrap pointer-events-auto">
+        {/* 1. Hamburger Menu Button (Opens Slide-Out Categories, Variants, Paints & Trims Drawer) */}
         <button
           type="button"
           onClick={onOpenDrawer}
-          title="Garage, Categories, Factory Paints, Trims & 3D Variants"
-          aria-label="Open garage menu"
+          title="Categories, Factory Paints, Trims & 3D Variants"
+          aria-label="Open menu drawer"
           className="flex items-center justify-center w-10 h-10 rounded-xl bg-[#0d1119]/92 backdrop-blur-md border border-white/12 text-slate-100 hover:border-orange-500/60 hover:text-white transition-colors shrink-0 cursor-pointer"
         >
           <Menu className="w-4 h-4" />
         </button>
 
-        {/* Item 1: Search Input Bar (with Build / @glb trigger) */}
-        <div ref={searchBoxRef} className="relative flex-1 min-w-[150px] max-w-md">
+        {/* 2. Search Input Bar (with Build / @glb trigger) */}
+        <div ref={searchBoxRef} className="relative flex-1 min-w-[140px] max-w-[320px] xl:max-w-[380px]">
           <form
             onSubmit={handleSubmit}
             className="flex items-center w-full h-10 rounded-xl bg-[#0d1119]/92 backdrop-blur-md border border-white/12 focus-within:border-orange-500/70 transition-colors"
           >
-            <Search className="w-4 h-4 text-slate-400 ml-3 shrink-0" />
+            <Search className="w-4 h-4 text-slate-400 ml-2.5 shrink-0" />
             <input
               type="text"
               value={query}
@@ -294,14 +297,28 @@ export const TopHeader: React.FC<TopHeaderProps> = ({
           )}
         </div>
 
-        {/* Items 2–8: Showcase, Wireframe, X-Ray, Exploded View, Shine/Unshine, +.glb, Settings */}
-        <div className="flex items-center gap-1.5 ml-auto overflow-x-auto no-scrollbar flex-nowrap shrink-0">
-          {/* Items 2, 3, 4: Showcase | Wireframe | X-Ray */}
+        {/* Items 3–10: Garage, Showcase, Wireframe, X-Ray, Exploded View, Shine/Unshine, +.glb, Settings */}
+        <div className="flex items-center gap-1.5 ml-auto overflow-x-auto no-scrollbar flex-nowrap shrink-0 max-w-[calc(100vw-210px)] sm:max-w-none">
+          {/* 3. Garage Button Pill (with Vehicle Count Badge) */}
+          <button
+            type="button"
+            onClick={onOpenGarage}
+            title="Open Forza-Style Visual Garage Gallery"
+            className="flex items-center gap-1.5 px-2.5 sm:px-3 h-10 rounded-xl bg-orange-500/16 hover:bg-orange-500/26 border border-orange-500/50 text-xs font-semibold text-orange-200 hover:text-white whitespace-nowrap shrink-0 backdrop-blur-md transition-colors cursor-pointer"
+          >
+            <LayoutGrid className="w-3.5 h-3.5 text-orange-400 shrink-0" />
+            <span>Garage</span>
+            <span className="font-mono-num tabular-nums text-[11px] text-orange-300/90">
+              ({catalog.length}+)
+            </span>
+          </button>
+
+          {/* 4, 5, 6: Showcase | Wireframe | X-Ray */}
           <div className="flex items-center p-1 h-10 rounded-xl bg-[#0d1119]/92 backdrop-blur-md border border-white/12 shrink-0">
             <button
               type="button"
               onClick={() => onViewModeChange('showcase')}
-              className={`flex items-center gap-1.5 px-2.5 h-8 rounded-lg text-xs font-medium whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
+              className={`flex items-center gap-1.5 px-2 sm:px-2.5 h-8 rounded-lg text-xs font-medium whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
                 viewMode === 'showcase'
                   ? 'bg-white/15 text-white'
                   : 'text-slate-400 hover:text-slate-100'
@@ -313,7 +330,7 @@ export const TopHeader: React.FC<TopHeaderProps> = ({
             <button
               type="button"
               onClick={() => onViewModeChange('wireframe')}
-              className={`flex items-center gap-1.5 px-2.5 h-8 rounded-lg text-xs font-medium whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
+              className={`flex items-center gap-1.5 px-2 sm:px-2.5 h-8 rounded-lg text-xs font-medium whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
                 viewMode === 'wireframe'
                   ? 'bg-sky-500/22 text-sky-300'
                   : 'text-slate-400 hover:text-slate-100'
@@ -325,7 +342,7 @@ export const TopHeader: React.FC<TopHeaderProps> = ({
             <button
               type="button"
               onClick={() => onViewModeChange('xray')}
-              className={`flex items-center gap-1.5 px-2.5 h-8 rounded-lg text-xs font-medium whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
+              className={`flex items-center gap-1.5 px-2 sm:px-2.5 h-8 rounded-lg text-xs font-medium whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
                 viewMode === 'xray'
                   ? 'bg-orange-500/22 text-orange-300'
                   : 'text-slate-400 hover:text-slate-100'
@@ -336,12 +353,12 @@ export const TopHeader: React.FC<TopHeaderProps> = ({
             </button>
           </div>
 
-          {/* Item 5: Exploded View */}
+          {/* 7. Exploded View */}
           <button
             type="button"
             onClick={onToggleExploded}
             aria-pressed={exploded}
-            className={`flex items-center gap-1.5 px-3 h-10 rounded-xl border text-xs font-medium whitespace-nowrap shrink-0 backdrop-blur-md transition-colors cursor-pointer ${
+            className={`flex items-center gap-1.5 px-2.5 h-10 rounded-xl border text-xs font-medium whitespace-nowrap shrink-0 backdrop-blur-md transition-colors cursor-pointer ${
               exploded
                 ? 'bg-orange-500/22 border-orange-500/60 text-orange-200'
                 : 'bg-[#0d1119]/92 border-white/12 text-slate-200 hover:border-white/25'
@@ -351,7 +368,7 @@ export const TopHeader: React.FC<TopHeaderProps> = ({
             <span>Exploded View</span>
           </button>
 
-          {/* Item 6: Shine / Unshine Toggle */}
+          {/* 8. Shine / Unshine Toggle */}
           <button
             type="button"
             onClick={onToggleShineMode}
@@ -361,7 +378,7 @@ export const TopHeader: React.FC<TopHeaderProps> = ({
                 ? 'Shine ON: High-Gloss Clearcoat & Cinematic Bloom (Click for Unshine)'
                 : 'Unshine: Satin Glare-Free CAD & Track Mode (Click for Shine ON)'
             }
-            className={`flex items-center gap-1.5 px-3 h-10 rounded-xl border text-xs font-semibold whitespace-nowrap shrink-0 backdrop-blur-md transition-colors cursor-pointer ${
+            className={`flex items-center gap-1.5 px-2.5 h-10 rounded-xl border text-xs font-semibold whitespace-nowrap shrink-0 backdrop-blur-md transition-colors cursor-pointer ${
               shineMode
                 ? 'bg-amber-400/18 border-amber-400/55 text-amber-200 hover:bg-amber-400/28'
                 : 'bg-[#0d1119]/92 border-white/12 text-slate-300 hover:border-white/25 hover:text-white'
@@ -375,18 +392,18 @@ export const TopHeader: React.FC<TopHeaderProps> = ({
             <span>{shineMode ? 'Shine' : 'Unshine'}</span>
           </button>
 
-          {/* Item 7: +.glb Button */}
+          {/* 9. +.glb Button */}
           <button
             type="button"
             onClick={() => onOpenGlbModal()}
             title="Attach, search, or import Sketchfab creator .glb 3D models (@glb)"
-            className="flex items-center gap-1.5 px-3 h-10 rounded-xl bg-[#0d1119]/92 backdrop-blur-md border border-sky-400/35 hover:border-sky-300 text-xs font-medium text-sky-200 hover:text-white whitespace-nowrap shrink-0 transition-colors cursor-pointer"
+            className="flex items-center gap-1.5 px-2.5 h-10 rounded-xl bg-[#0d1119]/92 backdrop-blur-md border border-sky-400/35 hover:border-sky-300 text-xs font-medium text-sky-200 hover:text-white whitespace-nowrap shrink-0 transition-colors cursor-pointer"
           >
             <PackagePlus className="w-3.5 h-3.5 text-sky-400 shrink-0" />
             <span>+.glb</span>
           </button>
 
-          {/* Item 8: Settings Gear Icon */}
+          {/* 10. Settings Gear Icon */}
           <button
             type="button"
             onClick={onOpenSettings}

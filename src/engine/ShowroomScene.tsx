@@ -8,7 +8,11 @@ import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
 import { ShaderPass } from 'three/examples/jsm/postprocessing/ShaderPass.js';
 import { SSAOPass } from 'three/examples/jsm/postprocessing/SSAOPass.js';
 import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
-import { resolveVehicleGlb, updateGlbVariantPolyCount } from '../services/glbStorageService';
+import {
+  resolveVehicleGlb,
+  saveVehicleThumbnail,
+  updateGlbVariantPolyCount,
+} from '../services/glbStorageService';
 import {
   loadGlbBlobAsBuiltVehicle,
   preloadModelDecoders,
@@ -105,6 +109,7 @@ interface ShowroomSceneProps {
   onMicroNodeFocus?: (node: ExplodedMicroNode | null, tier: 0 | 1 | 2 | 3) => void;
   onExplodeAmountSync?: (val: number) => void;
   onVehicleLoaded: (info: VehicleLoadedInfo) => void;
+  onThumbnailCaptured?: (vehicleId: string, dataUrl: string, isGlb: boolean, paintHex: string) => void;
   onDropGlbFiles: (files: File[]) => void;
 }
 
@@ -730,6 +735,7 @@ export const ShowroomScene: React.FC<ShowroomSceneProps> = ({
   onMicroNodeFocus,
   onExplodeAmountSync,
   onVehicleLoaded,
+  onThumbnailCaptured,
   onDropGlbFiles,
 }) => {
   const containerRef = useRef<HTMLDivElement | null>(null);
@@ -851,6 +857,8 @@ export const ShowroomScene: React.FC<ShowroomSceneProps> = ({
   onExplodeSyncRef.current = onExplodeAmountSync;
   const onVehicleLoadedRef = useRef(onVehicleLoaded);
   onVehicleLoadedRef.current = onVehicleLoaded;
+  const onThumbnailCapturedRef = useRef(onThumbnailCaptured);
+  onThumbnailCapturedRef.current = onThumbnailCaptured;
 
   const camTransitionRef = useRef({
     active: false,
@@ -2233,8 +2241,102 @@ export const ShowroomScene: React.FC<ShowroomSceneProps> = ({
       }
     };
 
+    const captureStudioThumbnail = (targetBuilt: BuiltVehicle) => {
+      const renderer = rendererRef.current;
+      const sc = sceneRef.current;
+      if (!renderer || !sc || propsRef.current.driving || propsRef.current.exploded) return;
+      if (propsRef.current.viewMode !== 'showcase') return;
+      if (builtRef.current !== targetBuilt) return;
+
+      const W = 448;
+      const H = 252;
+      const rt = new THREE.WebGLRenderTarget(W, H, {
+        minFilter: THREE.LinearFilter,
+        magFilter: THREE.LinearFilter,
+        format: THREE.RGBAFormat,
+      });
+
+      const pose = computePresetPose('front34', targetBuilt.spec, targetBuilt.isMoto);
+      const snapCam = new THREE.PerspectiveCamera(36, W / H, 0.1, 120);
+      // Slight Forza-style tighter 3/4 framing
+      const offset = pose.pos.clone().sub(pose.target).multiplyScalar(0.88);
+      snapCam.position.copy(pose.target).add(offset);
+      snapCam.lookAt(pose.target);
+      snapCam.updateMatrixWorld();
+
+      const prevStudioVis = studioGroupRef.current?.visible ?? true;
+      const prevDriveVis = driveWorldRef.current?.group.visible ?? false;
+      const prevWindVis = windRigRef.current?.group.visible ?? false;
+      const prevEngVis = engRigRef.current?.group.visible ?? false;
+      const prevTarget = renderer.getRenderTarget();
+
+      try {
+        if (studioGroupRef.current) studioGroupRef.current.visible = true;
+        if (driveWorldRef.current) driveWorldRef.current.group.visible = false;
+        if (windRigRef.current) windRigRef.current.group.visible = false;
+        if (engRigRef.current) engRigRef.current.group.visible = false;
+
+        renderer.setRenderTarget(rt);
+        renderer.clear();
+        renderer.render(sc, snapCam);
+
+        const pixels = new Uint8Array(W * H * 4);
+        renderer.readRenderTargetPixels(rt, 0, 0, W, H, pixels);
+
+        const canvas = document.createElement('canvas');
+        canvas.width = W;
+        canvas.height = H;
+        const ctx = canvas.getContext('2d');
+        if (ctx) {
+          const imgData = ctx.createImageData(W, H);
+          const dst = imgData.data;
+          // Fast linear -> sRGB gamma LUT (256 bytes)
+          const lut = new Uint8Array(256);
+          for (let i = 0; i < 256; i++) {
+            const lin = i / 255;
+            const srgb = lin <= 0.0031308 ? lin * 12.92 : 1.055 * Math.pow(lin, 1 / 2.2) - 0.055;
+            lut[i] = Math.min(255, Math.max(0, Math.round(srgb * 255)));
+          }
+          for (let y = 0; y < H; y++) {
+            const srcRow = (H - 1 - y) * W * 4;
+            const dstRow = y * W * 4;
+            for (let x = 0; x < W * 4; x += 4) {
+              dst[dstRow + x] = lut[pixels[srcRow + x]];
+              dst[dstRow + x + 1] = lut[pixels[srcRow + x + 1]];
+              dst[dstRow + x + 2] = lut[pixels[srcRow + x + 2]];
+              dst[dstRow + x + 3] = 255;
+            }
+          }
+          ctx.putImageData(imgData, 0, 0);
+          let dataUrl = canvas.toDataURL('image/webp', 0.84);
+          if (!dataUrl || !dataUrl.startsWith('data:image/')) {
+            dataUrl = canvas.toDataURL('image/jpeg', 0.84);
+          }
+          const paintOpt =
+            targetBuilt.spec.paints[propsRef.current.paintIndex] || targetBuilt.spec.paints[0];
+          const paintHex = paintOpt?.hex || '#38bdf8';
+          void saveVehicleThumbnail(targetBuilt.spec.id, dataUrl, targetBuilt.isGlb, paintHex);
+          onThumbnailCapturedRef.current?.(targetBuilt.spec.id, dataUrl, targetBuilt.isGlb, paintHex);
+        }
+      } catch {
+        // Ignore software WebGL / readPixels restrictions gracefully
+      } finally {
+        renderer.setRenderTarget(prevTarget);
+        if (studioGroupRef.current) studioGroupRef.current.visible = prevStudioVis;
+        if (driveWorldRef.current) driveWorldRef.current.group.visible = prevDriveVis;
+        if (windRigRef.current) windRigRef.current.group.visible = prevWindVis;
+        if (engRigRef.current) engRigRef.current.group.visible = prevEngVis;
+        rt.dispose();
+      }
+    };
+
     const procedural = buildVehicleModel(vehicle, paintIndex, trimIndex, builtRef.current);
     mountBuilt(procedural, !activeVariantId);
+    const procThumbTimer = window.setTimeout(() => {
+      if (!cancelled && builtRef.current === procedural) {
+        captureStudioThumbnail(procedural);
+      }
+    }, 320);
 
     void (async () => {
       try {
@@ -2256,6 +2358,11 @@ export const ShowroomScene: React.FC<ShowroomSceneProps> = ({
           void updateGlbVariantPolyCount(resolved.blobKey, glbBuilt.meshTelemetry.triangles);
         }
         mountBuilt(glbBuilt, false, resolved.variantId);
+        window.requestAnimationFrame(() => {
+          if (!cancelled && builtRef.current === glbBuilt) {
+            captureStudioThumbnail(glbBuilt);
+          }
+        });
       } catch {
         // Keep procedural model cleanly if GLB parsing fails
       } finally {
@@ -2265,6 +2372,7 @@ export const ShowroomScene: React.FC<ShowroomSceneProps> = ({
 
     return () => {
       cancelled = true;
+      window.clearTimeout(procThumbTimer);
       setGlbLoadStage(null);
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps

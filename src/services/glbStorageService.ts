@@ -1,8 +1,17 @@
 import type { CreatorCredit, GlbVariant, GlbVariantSource, VehicleSpec } from '../types/vehicle';
 
 const DB_NAME = 'Auto3D_GLB_Store';
-const DB_VERSION = 1;
+const DB_VERSION = 2;
 const STORE_NAME = 'models';
+const THUMB_STORE_NAME = 'thumbnails';
+
+export interface StoredVehicleThumbnail {
+  id: string;
+  dataUrl: string;
+  isGlb: boolean;
+  paintHex: string;
+  updatedAt: number;
+}
 
 export interface StoredGlbRecord {
   /** IndexedDB primary key: `${vehicleId}::${variantId}` (or legacy `${vehicleId}`) */
@@ -185,6 +194,9 @@ function openDb(): Promise<IDBDatabase> {
       const db = req.result;
       if (!db.objectStoreNames.contains(STORE_NAME)) {
         db.createObjectStore(STORE_NAME, { keyPath: 'id' });
+      }
+      if (!db.objectStoreNames.contains(THUMB_STORE_NAME)) {
+        db.createObjectStore(THUMB_STORE_NAME, { keyPath: 'id' });
       }
     };
     req.onsuccess = () => resolve(req.result);
@@ -734,3 +746,86 @@ export function triggerBlobDownload(blob: Blob, fileName: string): void {
   document.body.removeChild(a);
   window.setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
+
+/**
+ * Persists an auto-captured offscreen WebGL studio snapshot thumbnail for a vehicle in IndexedDB.
+ */
+export async function saveVehicleThumbnail(
+  vehicleId: string,
+  dataUrl: string,
+  isGlb: boolean,
+  paintHex: string
+): Promise<void> {
+  if (!vehicleId || !dataUrl) return;
+  try {
+    const db = await openDb();
+    const rec: StoredVehicleThumbnail = {
+      id: vehicleId,
+      dataUrl,
+      isGlb,
+      paintHex,
+      updatedAt: Date.now(),
+    };
+    await new Promise<void>((resolve, reject) => {
+      const tx = db.transaction(THUMB_STORE_NAME, 'readwrite');
+      tx.objectStore(THUMB_STORE_NAME).put(rec);
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => reject(tx.error || new Error('Failed to save thumbnail'));
+    });
+    db.close();
+  } catch {
+    // ignore thumbnail persistence failures
+  }
+}
+
+export async function listVehicleThumbnails(): Promise<Record<string, StoredVehicleThumbnail>> {
+  try {
+    const db = await openDb();
+    if (!db.objectStoreNames.contains(THUMB_STORE_NAME)) {
+      db.close();
+      return {};
+    }
+    const out: Record<string, StoredVehicleThumbnail> = {};
+    await new Promise<void>((resolve, reject) => {
+      const tx = db.transaction(THUMB_STORE_NAME, 'readonly');
+      const req = tx.objectStore(THUMB_STORE_NAME).openCursor();
+      req.onsuccess = () => {
+        const cursor = req.result;
+        if (cursor) {
+          const val = cursor.value as StoredVehicleThumbnail;
+          if (val && val.id && val.dataUrl) {
+            out[val.id] = val;
+          }
+          cursor.continue();
+        } else {
+          resolve();
+        }
+      };
+      req.onerror = () => reject(req.error);
+    });
+    db.close();
+    return out;
+  } catch {
+    return {};
+  }
+}
+
+export async function deleteVehicleThumbnail(vehicleId: string): Promise<void> {
+  try {
+    const db = await openDb();
+    if (!db.objectStoreNames.contains(THUMB_STORE_NAME)) {
+      db.close();
+      return;
+    }
+    await new Promise<void>((resolve, reject) => {
+      const tx = db.transaction(THUMB_STORE_NAME, 'readwrite');
+      tx.objectStore(THUMB_STORE_NAME).delete(vehicleId);
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => reject(tx.error);
+    });
+    db.close();
+  } catch {
+    // ignore
+  }
+}
+
