@@ -1,5 +1,7 @@
 import * as THREE from 'three';
-import type { DriveEnvironmentId } from '../../types/vehicle';
+import { Lensflare, LensflareElement } from 'three/examples/jsm/objects/Lensflare.js';
+import type { DriveEnvironmentId, DriveWeatherId } from '../../types/vehicle';
+import { createRoadAggregateNormalMap, createSunLensflareTextures } from './DriveAAAShaders';
 
 export interface DriveEnvVisualConfig {
   id: DriveEnvironmentId;
@@ -22,6 +24,8 @@ export interface DriveEnvVisualConfig {
   hasStars: boolean;
   hasNeonHorizon: boolean;
   cloudAlpha: number;
+  isDarkHeadlights: boolean;
+  isWetRoad: boolean;
 }
 
 export const DRIVE_ENV_VISUALS: Record<DriveEnvironmentId, DriveEnvVisualConfig> = {
@@ -46,6 +50,8 @@ export const DRIVE_ENV_VISUALS: Record<DriveEnvironmentId, DriveEnvVisualConfig>
     hasStars: false,
     hasNeonHorizon: false,
     cloudAlpha: 0.42,
+    isDarkHeadlights: false,
+    isWetRoad: false,
   },
   coastal_highway: {
     id: 'coastal_highway',
@@ -68,6 +74,8 @@ export const DRIVE_ENV_VISUALS: Record<DriveEnvironmentId, DriveEnvVisualConfig>
     hasStars: false,
     hasNeonHorizon: false,
     cloudAlpha: 0.34,
+    isDarkHeadlights: false,
+    isWetRoad: false,
   },
   alpine_snow: {
     id: 'alpine_snow',
@@ -90,6 +98,8 @@ export const DRIVE_ENV_VISUALS: Record<DriveEnvironmentId, DriveEnvVisualConfig>
     hasStars: false,
     hasNeonHorizon: false,
     cloudAlpha: 0.58,
+    isDarkHeadlights: false,
+    isWetRoad: false,
   },
   desert_dunes: {
     id: 'desert_dunes',
@@ -112,6 +122,8 @@ export const DRIVE_ENV_VISUALS: Record<DriveEnvironmentId, DriveEnvVisualConfig>
     hasStars: false,
     hasNeonHorizon: false,
     cloudAlpha: 0.16,
+    isDarkHeadlights: false,
+    isWetRoad: false,
   },
   night_neon_city: {
     id: 'night_neon_city',
@@ -134,8 +146,156 @@ export const DRIVE_ENV_VISUALS: Record<DriveEnvironmentId, DriveEnvVisualConfig>
     hasStars: true,
     hasNeonHorizon: true,
     cloudAlpha: 0.12,
+    isDarkHeadlights: true,
+    isWetRoad: true,
   },
 };
+
+export function resolveDriveEnvVisualConfig(
+  envId: DriveEnvironmentId,
+  weather: DriveWeatherId
+): DriveEnvVisualConfig {
+  const base = DRIVE_ENV_VISUALS[envId];
+  const isCity = envId === 'night_neon_city';
+
+  if (weather === 'clear_noon') {
+    if (isCity) {
+      return {
+        ...base,
+        skyTop: '#163560',
+        skyMid: '#3b73a8',
+        skyHorizon: '#94b8db',
+        fogHex: 0x8fb0d0,
+        fogDensity: 0.00088,
+        hemiSky: 0xdbeafe,
+        hemiGround: 0x334155,
+        hemiIntensity: 1.05,
+        dirLightColor: 0xfff8eb,
+        dirLightIntensity: 2.4,
+        sunDir: [0.42, 0.78, 0.45],
+        hasStars: false,
+        hasNeonHorizon: false,
+        isDarkHeadlights: false,
+        isWetRoad: false,
+      };
+    }
+    return {
+      ...base,
+      sunDir: [0.44, 0.78, 0.44],
+      dirLightIntensity: Math.max(base.dirLightIntensity, 2.7),
+      fogDensity: base.fogDensity * 0.88,
+      isDarkHeadlights: false,
+      isWetRoad: false,
+    };
+  }
+
+  if (weather === 'golden_sunset') {
+    return {
+      ...base,
+      skyTop: '#1a2752',
+      skyMid: '#c45b4e',
+      skyHorizon: '#ffb870',
+      groundBounce: '#45352d',
+      sunColor: '#ffaa55',
+      sunDir: [0.82, 0.18, 0.54],
+      sunSize: 0.082,
+      fogHex: 0xe69f6e,
+      fogDensity: 0.00118,
+      hemiSky: 0xffc899,
+      hemiGround: 0x3d2e28,
+      hemiIntensity: 0.96,
+      dirLightColor: 0xffa85c,
+      dirLightIntensity: 2.55,
+      exposure: 1.06,
+      envIntensity: 1.28,
+      hasStars: false,
+      hasNeonHorizon: isCity,
+      cloudAlpha: 0.36,
+      isDarkHeadlights: true,
+      isWetRoad: isCity,
+    };
+  }
+
+  if (weather === 'midnight') {
+    return {
+      ...base,
+      skyTop: '#02040d',
+      skyMid: '#070e24',
+      skyHorizon: isCity ? '#1d1646' : '#121c38',
+      groundBounce: '#090e1c',
+      sunColor: '#b7d4ff',
+      sunDir: [-0.46, 0.56, 0.68],
+      sunSize: 0.042,
+      fogHex: isCity ? 0x0b1028 : 0x091124,
+      fogDensity: 0.00155,
+      hemiSky: isCity ? 0x38bdf8 : 0x4768a3,
+      hemiGround: 0x111827,
+      hemiIntensity: 0.62,
+      dirLightColor: 0x99bfff,
+      dirLightIntensity: 1.05,
+      exposure: 1.06,
+      envIntensity: 1.28,
+      hasStars: true,
+      hasNeonHorizon: isCity,
+      cloudAlpha: 0.1,
+      isDarkHeadlights: true,
+      isWetRoad: isCity,
+    };
+  }
+
+  if (weather === 'rainstorm') {
+    return {
+      ...base,
+      skyTop: '#18212e',
+      skyMid: '#2d3a4b',
+      skyHorizon: '#4b5b6e',
+      groundBounce: '#182028',
+      sunColor: '#b8cbe0',
+      sunDir: [0.35, 0.65, 0.66],
+      sunSize: 0.035,
+      fogHex: 0x3d4b5c,
+      fogDensity: 0.00215,
+      hemiSky: 0x93a8bf,
+      hemiGround: 0x1f2937,
+      hemiIntensity: 0.85,
+      dirLightColor: 0xcbd8e6,
+      dirLightIntensity: 1.38,
+      exposure: 1.02,
+      envIntensity: 1.18,
+      hasStars: false,
+      hasNeonHorizon: isCity,
+      cloudAlpha: 0.72,
+      isDarkHeadlights: true,
+      isWetRoad: true,
+    };
+  }
+
+  // dense_fog
+  return {
+    ...base,
+    skyTop: '#7f8ea0',
+    skyMid: '#a7b6c6',
+    skyHorizon: '#cbd5e1',
+    groundBounce: '#64748b',
+    sunColor: '#eef2f6',
+    sunDir: [0.4, 0.55, 0.72],
+    sunSize: 0.04,
+    fogHex: 0xbac7d4,
+    fogDensity: 0.0048,
+    hemiSky: 0xe2e8f0,
+    hemiGround: 0x64748b,
+    hemiIntensity: 1.02,
+    dirLightColor: 0xe2e8f0,
+    dirLightIntensity: 1.35,
+    exposure: 1.0,
+    envIntensity: 0.98,
+    hasStars: false,
+    hasNeonHorizon: false,
+    cloudAlpha: 0.82,
+    isDarkHeadlights: true,
+    isWetRoad: false,
+  };
+}
 
 function makeCanvas(w: number, h: number): [HTMLCanvasElement, CanvasRenderingContext2D] {
   const c = document.createElement('canvas');
@@ -181,7 +341,6 @@ function buildSkyCanvas(cfg: DriveEnvVisualConfig): HTMLCanvasElement {
   const H = 512;
   const [c, ctx] = makeCanvas(W, H);
 
-  // Zenith -> Mid -> Horizon -> Ground Bounce vertical gradient
   const grad = ctx.createLinearGradient(0, 0, 0, H);
   grad.addColorStop(0.0, cfg.skyTop);
   grad.addColorStop(0.32, cfg.skyMid);
@@ -191,9 +350,8 @@ function buildSkyCanvas(cfg: DriveEnvVisualConfig): HTMLCanvasElement {
   ctx.fillStyle = grad;
   ctx.fillRect(0, 0, W, H);
 
-  const rand = seededRand(cfg.id.length * 9187 + 42);
+  const rand = seededRand(cfg.id.length * 9187 + (cfg.hasStars ? 19 : 42));
 
-  // Night stars
   if (cfg.hasStars) {
     for (let i = 0; i < 420; i++) {
       const sx = rand() * W;
@@ -207,7 +365,6 @@ function buildSkyCanvas(cfg: DriveEnvVisualConfig): HTMLCanvasElement {
     }
   }
 
-  // Soft sunlit atmospheric cloud bands
   if (cfg.cloudAlpha > 0.05) {
     for (let i = 0; i < 48; i++) {
       const cx = rand() * W;
@@ -229,7 +386,6 @@ function buildSkyCanvas(cfg: DriveEnvVisualConfig): HTMLCanvasElement {
     }
   }
 
-  // Neon cyberpunk horizon light bands for Night Neon City (shows up vividly in car clearcoat!)
   if (cfg.hasNeonHorizon) {
     const horizonY = H * 0.5;
     const neonColors = [
@@ -249,7 +405,6 @@ function buildSkyCanvas(cfg: DriveEnvVisualConfig): HTMLCanvasElement {
       ctx.fillStyle = ng;
       ctx.fillRect(x, horizonY - bh, bw, bh + 12);
     }
-    // Crisp city reflection streaks right below horizon for glossy body reflections
     for (let i = 0; i < 65; i++) {
       const x = rand() * W;
       const y = horizonY + 4 + rand() * 48;
@@ -259,10 +414,9 @@ function buildSkyCanvas(cfg: DriveEnvVisualConfig): HTMLCanvasElement {
     }
   }
 
-  // Glowing sun / moon disc + atmospheric halo
   const dir = new THREE.Vector3(...cfg.sunDir).normalize();
-  const phi = Math.atan2(dir.z, dir.x); // -pi..pi
-  const theta = Math.acos(THREE.MathUtils.clamp(dir.y, -1, 1)); // 0..pi
+  const phi = Math.atan2(dir.z, dir.x);
+  const theta = Math.acos(THREE.MathUtils.clamp(dir.y, -1, 1));
   const sunU = (phi / (Math.PI * 2) + 0.5) % 1;
   const sunV = theta / Math.PI;
   const sunX = sunU * W;
@@ -289,18 +443,22 @@ export interface DriveEnvCubeCacheEntry {
 
 export class DriveEnvironmentPMREMManager {
   private pmrem: THREE.PMREMGenerator;
-  private cache = new Map<DriveEnvironmentId, DriveEnvCubeCacheEntry>();
+  private cache = new Map<string, DriveEnvCubeCacheEntry>();
 
   constructor(renderer: THREE.WebGLRenderer) {
     this.pmrem = new THREE.PMREMGenerator(renderer);
     this.pmrem.compileEquirectangularShader();
   }
 
-  public getEnvEntry(envId: DriveEnvironmentId): DriveEnvCubeCacheEntry {
-    const existing = this.cache.get(envId);
+  public getEnvEntry(
+    envId: DriveEnvironmentId,
+    weather: DriveWeatherId = 'clear_noon'
+  ): DriveEnvCubeCacheEntry {
+    const key = `${envId}::${weather}`;
+    const existing = this.cache.get(key);
     if (existing) return existing;
 
-    const cfg = DRIVE_ENV_VISUALS[envId];
+    const cfg = resolveDriveEnvVisualConfig(envId, weather);
     const skyCanvas = buildSkyCanvas(cfg);
     const skyTexture = new THREE.CanvasTexture(skyCanvas);
     skyTexture.mapping = THREE.EquirectangularReflectionMapping;
@@ -309,7 +467,7 @@ export class DriveEnvironmentPMREMManager {
 
     const envRT = this.pmrem.fromEquirectangular(skyTexture);
     const entry: DriveEnvCubeCacheEntry = { envRT, skyTexture };
-    this.cache.set(envId, entry);
+    this.cache.set(key, entry);
     return entry;
   }
 
@@ -338,8 +496,12 @@ export interface TerrainPbrSet {
 export interface DrivePbrTextureBundle {
   roads: Record<DriveEnvironmentId, RoadPbrSet>;
   terrains: Record<DriveEnvironmentId, TerrainPbrSet>;
+  roadNormalMap: THREE.CanvasTexture;
   skyscraperMap: THREE.CanvasTexture;
   skyscraperEmissive: THREE.CanvasTexture;
+  neonBillboardMap: THREE.CanvasTexture;
+  lampPoolMap: THREE.CanvasTexture;
+  spectatorStandMap: THREE.CanvasTexture;
   barkMap: THREE.CanvasTexture;
   barkBump: THREE.CanvasTexture;
   cliffMap: THREE.CanvasTexture;
@@ -354,8 +516,8 @@ export interface DrivePbrTextureBundle {
 }
 
 function createRoadPbrSet(envId: DriveEnvironmentId): RoadPbrSet {
-  const W = 512;
-  const H = 512;
+  const W = 1024;
+  const H = 1024;
   const [cDiff, ctxD] = makeCanvas(W, H);
   const [cRough, ctxR] = makeCanvas(W, H);
   const [cBump, ctxB] = makeCanvas(W, H);
@@ -366,11 +528,11 @@ function createRoadPbrSet(envId: DriveEnvironmentId): RoadPbrSet {
   const isDesert = envId === 'desert_dunes';
 
   // Base tarmac diffuse
-  ctxD.fillStyle = isNight ? '#151924' : isRace ? '#242830' : '#2a2e35';
+  ctxD.fillStyle = isNight ? '#121622' : isRace ? '#1f232b' : isDesert ? '#2c2f35' : '#262a31';
   ctxD.fillRect(0, 0, W, H);
 
-  // Base roughness (lower = shinier; Night Neon City has glossy wet puddles!)
-  ctxR.fillStyle = isNight ? '#2e2e2e' : isSnow ? '#9c9c9c' : '#b8b8b8';
+  // Base roughness (lower = shinier; Night Neon City has glossy wet mirror finish!)
+  ctxR.fillStyle = isNight ? '#242424' : isSnow ? '#969696' : '#b4b4b4';
   ctxR.fillRect(0, 0, W, H);
 
   ctxB.fillStyle = '#808080';
@@ -378,15 +540,15 @@ function createRoadPbrSet(envId: DriveEnvironmentId): RoadPbrSet {
 
   const rand = seededRand(envId.charCodeAt(0) * 997 + 131);
 
-  // Fine mineral aggregate stone noise
-  for (let i = 0; i < 14000; i++) {
+  // Multi-scale mineral aggregate asphalt stone grain (1024x1024 crisp micro-detail)
+  for (let i = 0; i < 36000; i++) {
     const x = rand() * W;
     const y = rand() * H;
-    const sz = 1 + rand() * 2.1;
-    const v = Math.floor(26 + rand() * 44);
-    const rv = isNight ? Math.floor(25 + rand() * 55) : Math.floor(145 + rand() * 85);
-    const bv = Math.floor(85 + rand() * 90);
-    ctxD.fillStyle = `rgb(${v},${v + 2},${v + 5})`;
+    const sz = 1 + rand() * 2.6;
+    const v = Math.floor((isNight ? 18 : 24) + rand() * 46);
+    const rv = isNight ? Math.floor(18 + rand() * 48) : Math.floor(138 + rand() * 92);
+    const bv = Math.floor(78 + rand() * 102);
+    ctxD.fillStyle = `rgb(${v},${v + 2},${v + 4})`;
     ctxD.fillRect(x, y, sz, sz);
     ctxR.fillStyle = `rgb(${rv},${rv},${rv})`;
     ctxR.fillRect(x, y, sz, sz);
@@ -394,38 +556,93 @@ function createRoadPbrSet(envId: DriveEnvironmentId): RoadPbrSet {
     ctxB.fillRect(x, y, sz, sz);
   }
 
+  // Subtle asphalt patching, weathered dark oil stains & bitumen crack repairs
+  const stainCount = isRace ? 22 : 12;
+  for (let i = 0; i < stainCount; i++) {
+    const sx = W * (0.14 + rand() * 0.72);
+    const sy = rand() * H;
+    const rx = 18 + rand() * 48;
+    const ry = 36 + rand() * 110;
+    const sg = ctxD.createRadialGradient(sx, sy, 2, sx, sy, rx);
+    sg.addColorStop(0, isRace ? 'rgba(8, 10, 14, 0.42)' : 'rgba(12, 14, 18, 0.28)');
+    sg.addColorStop(1, 'rgba(8, 10, 14, 0)');
+    ctxD.save();
+    ctxD.translate(sx, sy);
+    ctxD.scale(1, ry / rx);
+    ctxD.fillStyle = sg;
+    ctxD.beginPath();
+    ctxD.arc(0, 0, rx, 0, Math.PI * 2);
+    ctxD.fill();
+    ctxD.restore();
+
+    // Oil stains have slightly lower roughness (subtly glossy sheen)
+    const rg = ctxR.createRadialGradient(sx, sy, 2, sx, sy, rx);
+    rg.addColorStop(0, 'rgba(55, 55, 55, 0.45)');
+    rg.addColorStop(1, 'rgba(55, 55, 55, 0)');
+    ctxR.save();
+    ctxR.translate(sx, sy);
+    ctxR.scale(1, ry / rx);
+    ctxR.fillStyle = rg;
+    ctxR.beginPath();
+    ctxR.arc(0, 0, rx, 0, Math.PI * 2);
+    ctxR.fill();
+    ctxR.restore();
+  }
+
+  // Meandering tar-sealed asphalt cracks
+  ctxD.strokeStyle = 'rgba(10, 12, 16, 0.55)';
+  ctxD.lineWidth = 2.2;
+  ctxB.strokeStyle = '#3a3a3a';
+  ctxB.lineWidth = 2.2;
+  for (let c = 0; c < 9; c++) {
+    let cx = W * (0.15 + rand() * 0.7);
+    let cy = rand() * H;
+    ctxD.beginPath();
+    ctxB.beginPath();
+    ctxD.moveTo(cx, cy);
+    ctxB.moveTo(cx, cy);
+    for (let s = 0; s < 10; s++) {
+      cx += (rand() - 0.5) * 34;
+      cy += 18 + rand() * 32;
+      ctxD.lineTo(cx, cy);
+      ctxB.lineTo(cx, cy);
+    }
+    ctxD.stroke();
+    ctxB.stroke();
+  }
+
   // Dual subtle tire rubber wear tracks along both lanes (left lane ~0.30, right lane ~0.70)
   for (const laneCenter of [W * 0.30, W * 0.70]) {
     for (const trackOff of [-W * 0.055, W * 0.055]) {
       const tx = laneCenter + trackOff;
-      const gD = ctxD.createLinearGradient(tx - 24, 0, tx + 24, 0);
-      gD.addColorStop(0, 'rgba(12,14,18,0)');
-      gD.addColorStop(0.5, isRace ? 'rgba(8,10,13,0.42)' : 'rgba(10,12,16,0.26)');
-      gD.addColorStop(1, 'rgba(12,14,18,0)');
+      const gD = ctxD.createLinearGradient(tx - 48, 0, tx + 48, 0);
+      gD.addColorStop(0, 'rgba(10,12,16,0)');
+      gD.addColorStop(0.5, isRace ? 'rgba(6,8,11,0.48)' : 'rgba(10,12,16,0.28)');
+      gD.addColorStop(1, 'rgba(10,12,16,0)');
       ctxD.fillStyle = gD;
-      ctxD.fillRect(tx - 24, 0, 48, H);
+      ctxD.fillRect(tx - 48, 0, 96, H);
 
       // Polished rubber sheen in roughness map
-      const gR = ctxR.createLinearGradient(tx - 20, 0, tx + 20, 0);
+      const gR = ctxR.createLinearGradient(tx - 40, 0, tx + 40, 0);
       gR.addColorStop(0, 'rgba(0,0,0,0)');
-      gR.addColorStop(0.5, isNight ? 'rgba(18,18,18,0.55)' : 'rgba(90,90,90,0.35)');
+      gR.addColorStop(0.5, isNight ? 'rgba(14,14,14,0.62)' : 'rgba(84,84,84,0.38)');
       gR.addColorStop(1, 'rgba(0,0,0,0)');
       ctxR.fillStyle = gR;
-      ctxR.fillRect(tx - 20, 0, 40, H);
+      ctxR.fillRect(tx - 40, 0, 80, H);
     }
   }
 
   // Environment-specific surface weathering on the asphalt
   if (isNight) {
-    // Glossy rain puddles on wet asphalt
-    for (let i = 0; i < 18; i++) {
-      const px = W * (0.14 + rand() * 0.72);
+    // Glossy rain puddles on wet mirror-finish asphalt
+    for (let i = 0; i < 28; i++) {
+      const px = W * (0.12 + rand() * 0.76);
       const py = rand() * H;
-      const rx = 22 + rand() * 58;
-      const ry = 35 + rand() * 90;
-      const pg = ctxR.createRadialGradient(px, py, 3, px, py, rx);
-      pg.addColorStop(0, 'rgba(10,10,10,0.92)');
-      pg.addColorStop(1, 'rgba(10,10,10,0)');
+      const rx = 44 + rand() * 110;
+      const ry = 70 + rand() * 175;
+      const pg = ctxR.createRadialGradient(px, py, 6, px, py, rx);
+      pg.addColorStop(0, 'rgba(6,6,6,0.95)');
+      pg.addColorStop(1, 'rgba(6,6,6,0)');
       ctxR.save();
       ctxR.translate(px, py);
       ctxR.scale(1, ry / rx);
@@ -438,55 +655,55 @@ function createRoadPbrSet(envId: DriveEnvironmentId): RoadPbrSet {
   } else if (isSnow) {
     // Icy specular patches & frost edges along Alpine road shoulders
     for (const edge of [0, W]) {
-      const sg = ctxD.createLinearGradient(edge === 0 ? 0 : W - 82, 0, edge === 0 ? 82 : W, 0);
-      sg.addColorStop(edge === 0 ? 0 : 1, 'rgba(226, 238, 248, 0.82)');
+      const sg = ctxD.createLinearGradient(edge === 0 ? 0 : W - 164, 0, edge === 0 ? 164 : W, 0);
+      sg.addColorStop(edge === 0 ? 0 : 1, 'rgba(226, 238, 248, 0.84)');
       sg.addColorStop(edge === 0 ? 1 : 0, 'rgba(226, 238, 248, 0)');
       ctxD.fillStyle = sg;
-      ctxD.fillRect(edge === 0 ? 0 : W - 82, 0, 82, H);
+      ctxD.fillRect(edge === 0 ? 0 : W - 164, 0, 164, H);
     }
-    for (let i = 0; i < 14; i++) {
-      const ix = W * (0.18 + rand() * 0.64);
+    for (let i = 0; i < 22; i++) {
+      const ix = W * (0.16 + rand() * 0.68);
       const iy = rand() * H;
-      const ir = 18 + rand() * 42;
-      const igD = ctxD.createRadialGradient(ix, iy, 2, ix, iy, ir);
-      igD.addColorStop(0, 'rgba(186, 214, 238, 0.35)');
+      const ir = 36 + rand() * 82;
+      const igD = ctxD.createRadialGradient(ix, iy, 4, ix, iy, ir);
+      igD.addColorStop(0, 'rgba(186, 214, 238, 0.36)');
       igD.addColorStop(1, 'rgba(186, 214, 238, 0)');
       ctxD.fillStyle = igD;
       ctxD.beginPath();
       ctxD.arc(ix, iy, ir, 0, Math.PI * 2);
       ctxD.fill();
 
-      const igR = ctxR.createRadialGradient(ix, iy, 2, ix, iy, ir);
-      igR.addColorStop(0, 'rgba(26,26,26,0.88)');
-      igR.addColorStop(1, 'rgba(26,26,26,0)');
+      const igR = ctxR.createRadialGradient(ix, iy, 4, ix, iy, ir);
+      igR.addColorStop(0, 'rgba(22,22,22,0.9)');
+      igR.addColorStop(1, 'rgba(22,22,22,0)');
       ctxR.fillStyle = igR;
       ctxR.beginPath();
       ctxR.arc(ix, iy, ir, 0, Math.PI * 2);
       ctxR.fill();
     }
   } else if (isDesert) {
-    // Wind-blown golden sand drifts encroaching across highway shoulders
+    // Wind-blown golden sand drifts encroaching across desert highway shoulders
     for (const edge of [0, W]) {
-      const sg = ctxD.createLinearGradient(edge === 0 ? 0 : W - 92, 0, edge === 0 ? 92 : W, 0);
-      sg.addColorStop(edge === 0 ? 0 : 1, 'rgba(218, 173, 112, 0.84)');
+      const sg = ctxD.createLinearGradient(edge === 0 ? 0 : W - 188, 0, edge === 0 ? 188 : W, 0);
+      sg.addColorStop(edge === 0 ? 0 : 1, 'rgba(218, 173, 112, 0.88)');
       sg.addColorStop(edge === 0 ? 1 : 0, 'rgba(218, 173, 112, 0)');
       ctxD.fillStyle = sg;
-      ctxD.fillRect(edge === 0 ? 0 : W - 92, 0, 92, H);
+      ctxD.fillRect(edge === 0 ? 0 : W - 188, 0, 188, H);
     }
-    for (let i = 0; i < 10; i++) {
-      const dx = W * (0.1 + rand() * 0.8);
+    for (let i = 0; i < 18; i++) {
+      const dx = W * (0.08 + rand() * 0.84);
       const dy = rand() * H;
-      const dg = ctxD.createRadialGradient(dx, dy, 4, dx, dy, 65);
-      dg.addColorStop(0, 'rgba(214, 169, 108, 0.28)');
+      const dg = ctxD.createRadialGradient(dx, dy, 8, dx, dy, 128);
+      dg.addColorStop(0, 'rgba(214, 169, 108, 0.32)');
       dg.addColorStop(1, 'rgba(214, 169, 108, 0)');
       ctxD.fillStyle = dg;
-      ctxD.fillRect(dx - 65, dy - 26, 130, 52);
+      ctxD.fillRect(dx - 128, dy - 48, 256, 96);
     }
   }
 
-  // Road shoulders, rumble strips & FIA red/white weathered apex curbs
+  // Road shoulders, rumble strips & FIA red/white weathered apex curbs (scaled cleanly to 1024px)
   if (isRace) {
-    const curbW = 40;
+    const curbW = 80;
     const stripeH = H / 4;
     for (let k = 0; k < 4; k++) {
       const isRed = k % 2 === 0;
@@ -494,135 +711,160 @@ function createRoadPbrSet(envId: DriveEnvironmentId): RoadPbrSet {
       ctxD.fillRect(0, k * stripeH, curbW, stripeH);
       ctxD.fillRect(W - curbW, k * stripeH, curbW, stripeH);
 
-      // Subtle tire scuff weathering across apex curbs
-      ctxD.fillStyle = 'rgba(20, 22, 26, 0.16)';
-      ctxD.fillRect(curbW - 10, k * stripeH + 8, 10, stripeH - 16);
-      ctxD.fillRect(W - curbW, k * stripeH + 8, 10, stripeH - 16);
+      // Subtle tire scuff weathering & groove bevels across apex curbs
+      ctxD.fillStyle = 'rgba(20, 22, 26, 0.2)';
+      ctxD.fillRect(curbW - 22, k * stripeH + 16, 22, stripeH - 32);
+      ctxD.fillRect(W - curbW, k * stripeH + 16, 22, stripeH - 32);
 
       // Raised curb ribbing in bump map
-      ctxB.fillStyle = isRed ? '#d8d8d8' : '#b2b2b2';
-      ctxB.fillRect(0, k * stripeH + 4, curbW - 2, stripeH - 8);
-      ctxB.fillRect(W - curbW + 2, k * stripeH + 4, curbW - 2, stripeH - 8);
+      ctxB.fillStyle = isRed ? '#dedede' : '#aeaeae';
+      ctxB.fillRect(0, k * stripeH + 8, curbW - 4, stripeH - 16);
+      ctxB.fillRect(W - curbW + 4, k * stripeH + 8, curbW - 4, stripeH - 16);
     }
     // Crisp white track edge lines inside curbs
-    ctxD.fillStyle = '#e8eef5';
-    ctxD.fillRect(curbW + 6, 0, 8, H);
-    ctxD.fillRect(W - curbW - 14, 0, 8, H);
+    ctxD.fillStyle = '#edf2f7';
+    ctxD.fillRect(curbW + 12, 0, 16, H);
+    ctxD.fillRect(W - curbW - 28, 0, 16, H);
 
     // Subtle white racing centerline dashes
     ctxD.fillStyle = 'rgba(235, 240, 248, 0.45)';
-    ctxD.fillRect(W * 0.5 - 3, 24, 6, 160);
-    ctxD.fillRect(W * 0.5 - 3, 280, 6, 160);
+    ctxD.fillRect(W * 0.5 - 6, 48, 12, 320);
+    ctxD.fillRect(W * 0.5 - 6, 560, 12, 320);
   } else {
     // Crisp highway shoulder lines + rumble strips
     const edgeColor = isNight ? '#e84393' : '#e2e8f0';
     ctxD.fillStyle = edgeColor;
-    ctxD.fillRect(36, 0, 9, H);
-    ctxD.fillRect(W - 45, 0, 9, H);
+    ctxD.fillRect(72, 0, 18, H);
+    ctxD.fillRect(W - 90, 0, 18, H);
 
     // Rumble strip grooves in bump map outside edge line
-    for (let y = 0; y < H; y += 24) {
-      ctxB.fillStyle = '#404040';
-      ctxB.fillRect(16, y, 16, 10);
-      ctxB.fillRect(W - 32, y, 16, 10);
+    for (let y = 0; y < H; y += 44) {
+      ctxB.fillStyle = '#383838';
+      ctxB.fillRect(30, y, 32, 18);
+      ctxB.fillRect(W - 62, y, 32, 18);
     }
 
     // Center dashed lane markings (cyan neon in Night City, highway gold elsewhere)
     ctxD.fillStyle = isNight ? '#22d3ee' : '#eab308';
-    ctxD.fillRect(W * 0.5 - 5, 20, 10, 175);
-    ctxD.fillRect(W * 0.5 - 5, 276, 10, 175);
+    ctxD.fillRect(W * 0.5 - 10, 40, 20, 350);
+    ctxD.fillRect(W * 0.5 - 10, 552, 20, 350);
   }
 
   return {
-    map: finalizeTexture(cDiff, { srgb: true }),
-    roughnessMap: finalizeTexture(cRough, { srgb: false }),
-    bumpMap: finalizeTexture(cBump, { srgb: false }),
+    map: finalizeTexture(cDiff, { srgb: true, anisotropy: 16 }),
+    roughnessMap: finalizeTexture(cRough, { srgb: false, anisotropy: 16 }),
+    bumpMap: finalizeTexture(cBump, { srgb: false, anisotropy: 16 }),
   };
 }
 
 function createTerrainPbrSet(envId: DriveEnvironmentId): TerrainPbrSet {
-  const S = 512;
+  const S = 1024;
   const [cDiff, ctxD] = makeCanvas(S, S);
   const [cRough, ctxR] = makeCanvas(S, S);
   const [cBump, ctxB] = makeCanvas(S, S);
   const rand = seededRand(envId.length * 4099 + envId.charCodeAt(2) * 31);
 
   if (envId === 'race_circuit') {
-    // Multi-layered paddock grass + subtle mowed stripes & organic turf micro-grain
-    ctxD.fillStyle = '#3c6e3b';
+    // Multi-octave mowed paddock grass + subtle soil/turf patches
+    ctxD.fillStyle = '#3b6c39';
     ctxD.fillRect(0, 0, S, S);
-    for (let y = 0; y < S; y += 64) {
-      ctxD.fillStyle = y % 128 === 0 ? 'rgba(92, 148, 72, 0.22)' : 'rgba(28, 62, 34, 0.16)';
-      ctxD.fillRect(0, y, S, 64);
+    for (let y = 0; y < S; y += 128) {
+      ctxD.fillStyle = y % 256 === 0 ? 'rgba(96, 152, 74, 0.22)' : 'rgba(26, 60, 32, 0.16)';
+      ctxD.fillRect(0, y, S, 128);
     }
-    ctxR.fillStyle = '#d8d8d8';
+    ctxR.fillStyle = '#d6d6d6';
     ctxR.fillRect(0, 0, S, S);
     ctxB.fillStyle = '#808080';
     ctxB.fillRect(0, 0, S, S);
-    for (let i = 0; i < 12000; i++) {
+    // Broad organic dirt & clover mottling
+    for (let i = 0; i < 60; i++) {
+      const px = rand() * S;
+      const py = rand() * S;
+      const pr = 28 + rand() * 75;
+      const pg = ctxD.createRadialGradient(px, py, 4, px, py, pr);
+      pg.addColorStop(0, rand() > 0.4 ? 'rgba(84, 118, 56, 0.24)' : 'rgba(98, 84, 58, 0.22)');
+      pg.addColorStop(1, 'rgba(0,0,0,0)');
+      ctxD.fillStyle = pg;
+      ctxD.beginPath();
+      ctxD.arc(px, py, pr, 0, Math.PI * 2);
+      ctxD.fill();
+    }
+    for (let i = 0; i < 26000; i++) {
       const x = rand() * S;
       const y = rand() * S;
-      const g = Math.floor(78 + rand() * 58);
-      const r = Math.floor(42 + rand() * 36);
-      const b = Math.floor(34 + rand() * 26);
+      const g = Math.floor(74 + rand() * 64);
+      const r = Math.floor(40 + rand() * 38);
+      const b = Math.floor(32 + rand() * 28);
       ctxD.fillStyle = `rgb(${r},${g},${b})`;
-      ctxD.fillRect(x, y, 2, 3);
-      const bv = Math.floor(92 + rand() * 84);
+      ctxD.fillRect(x, y, 2.5, 4);
+      const bv = Math.floor(88 + rand() * 92);
       ctxB.fillStyle = `rgb(${bv},${bv},${bv})`;
-      ctxB.fillRect(x, y, 2, 2);
+      ctxB.fillRect(x, y, 2.5, 2.5);
     }
   } else if (envId === 'coastal_highway') {
-    // Sunlit Mediterranean scrub grass, gravel & warm sandy soil
-    ctxD.fillStyle = '#9e8f68';
+    // Sunlit Mediterranean scrub grass, limestone gravel & warm coastal soil
+    ctxD.fillStyle = '#9c8c66';
     ctxD.fillRect(0, 0, S, S);
     ctxR.fillStyle = '#d4d4d4';
     ctxR.fillRect(0, 0, S, S);
     ctxB.fillStyle = '#808080';
     ctxB.fillRect(0, 0, S, S);
-    for (let i = 0; i < 11000; i++) {
+    for (let i = 0; i < 80; i++) {
+      const px = rand() * S;
+      const py = rand() * S;
+      const pr = 30 + rand() * 88;
+      const pg = ctxD.createRadialGradient(px, py, 6, px, py, pr);
+      pg.addColorStop(0, rand() > 0.5 ? 'rgba(92, 124, 68, 0.34)' : 'rgba(182, 162, 122, 0.32)');
+      pg.addColorStop(1, 'rgba(0,0,0,0)');
+      ctxD.fillStyle = pg;
+      ctxD.beginPath();
+      ctxD.arc(px, py, pr, 0, Math.PI * 2);
+      ctxD.fill();
+    }
+    for (let i = 0; i < 24000; i++) {
       const x = rand() * S;
       const y = rand() * S;
       const patch = rand();
       ctxD.fillStyle =
-        patch < 0.35
-          ? 'rgba(95, 128, 74, 0.45)'
-          : patch < 0.7
-            ? 'rgba(186, 168, 128, 0.48)'
-            : 'rgba(136, 124, 102, 0.42)';
-      ctxD.fillRect(x, y, 3 + rand() * 4, 3 + rand() * 4);
-      const bv = Math.floor(80 + rand() * 98);
+        patch < 0.36
+          ? 'rgba(88, 124, 68, 0.48)'
+          : patch < 0.72
+            ? 'rgba(190, 172, 132, 0.5)'
+            : 'rgba(128, 118, 98, 0.44)';
+      ctxD.fillRect(x, y, 3 + rand() * 5, 3 + rand() * 5);
+      const bv = Math.floor(74 + rand() * 108);
       ctxB.fillStyle = `rgb(${bv},${bv},${bv})`;
-      ctxB.fillRect(x, y, 3, 3);
+      ctxB.fillRect(x, y, 3.5, 3.5);
     }
   } else if (envId === 'alpine_snow') {
-    // Wind-drifted alpine snow with crystalline specular sparkles & soft drift ridges
+    // Wind-drifted packed alpine snow with subtle granite dust & crystalline specular sparkles
     ctxD.fillStyle = '#e5eef7';
     ctxD.fillRect(0, 0, S, S);
-    ctxR.fillStyle = '#c0c0c0';
+    ctxR.fillStyle = '#bdbdbd';
     ctxR.fillRect(0, 0, S, S);
     ctxB.fillStyle = '#808080';
     ctxB.fillRect(0, 0, S, S);
 
-    for (let y = 0; y < S; y += 6) {
-      const wave = Math.sin((y / S) * Math.PI * 10) * 14;
-      ctxB.fillStyle = wave > 0 ? 'rgba(215,215,215,0.22)' : 'rgba(70,70,70,0.18)';
-      ctxB.fillRect(0, y, S, 5);
-      ctxD.fillStyle = wave > 0 ? 'rgba(255,255,255,0.22)' : 'rgba(188,208,228,0.24)';
-      ctxD.fillRect(0, y, S, 5);
+    for (let y = 0; y < S; y += 8) {
+      const wave = Math.sin((y / S) * Math.PI * 14) * 16;
+      ctxB.fillStyle = wave > 0 ? 'rgba(222,222,222,0.24)' : 'rgba(66,66,66,0.2)';
+      ctxB.fillRect(0, y, S, 7);
+      ctxD.fillStyle = wave > 0 ? 'rgba(255,255,255,0.24)' : 'rgba(182,204,226,0.26)';
+      ctxD.fillRect(0, y, S, 7);
     }
-    for (let i = 0; i < 8500; i++) {
+    for (let i = 0; i < 18000; i++) {
       const x = rand() * S;
       const y = rand() * S;
-      const sparkle = rand() > 0.92;
-      ctxD.fillStyle = sparkle ? '#ffffff' : 'rgba(202, 220, 238, 0.36)';
-      ctxD.fillRect(x, y, sparkle ? 2 : 3, sparkle ? 2 : 3);
+      const sparkle = rand() > 0.91;
+      ctxD.fillStyle = sparkle ? '#ffffff' : 'rgba(198, 218, 238, 0.38)';
+      ctxD.fillRect(x, y, sparkle ? 2.5 : 4, sparkle ? 2.5 : 4);
       if (sparkle) {
-        ctxR.fillStyle = '#242424';
-        ctxR.fillRect(x, y, 2, 2);
+        ctxR.fillStyle = '#202020';
+        ctxR.fillRect(x, y, 3, 3);
       }
     }
   } else if (envId === 'desert_dunes') {
-    // Wind-rippled golden-ochre Saharan sand dunes
+    // Wind-rippled golden-ochre Saharan sand dunes + cracked desert earth mud-fissure detail
     ctxD.fillStyle = '#d4a367';
     ctxD.fillRect(0, 0, S, S);
     ctxR.fillStyle = '#dcdcdc';
@@ -630,37 +872,60 @@ function createTerrainPbrSet(envId: DriveEnvironmentId): TerrainPbrSet {
     ctxB.fillStyle = '#808080';
     ctxB.fillRect(0, 0, S, S);
 
-    for (let y = 0; y < S; y += 2) {
-      for (let x = 0; x < S; x += 8) {
-        const rip = Math.sin((y / S) * Math.PI * 28 + Math.sin((x / S) * Math.PI * 4) * 1.4);
-        const shade = Math.floor(128 + rip * 54);
+    for (let y = 0; y < S; y += 3) {
+      for (let x = 0; x < S; x += 12) {
+        const rip = Math.sin((y / S) * Math.PI * 36 + Math.sin((x / S) * Math.PI * 6) * 1.6);
+        const shade = Math.floor(128 + rip * 58);
         ctxB.fillStyle = `rgb(${shade},${shade},${shade})`;
-        ctxB.fillRect(x, y, 8, 2);
+        ctxB.fillRect(x, y, 12, 3);
         ctxD.fillStyle =
-          rip > 0 ? `rgba(246, 212, 152, ${(rip * 0.22).toFixed(2)})` : `rgba(148, 94, 46, ${(-rip * 0.2).toFixed(2)})`;
-        ctxD.fillRect(x, y, 8, 2);
+          rip > 0
+            ? `rgba(248, 214, 156, ${(rip * 0.24).toFixed(2)})`
+            : `rgba(146, 90, 44, ${(-rip * 0.22).toFixed(2)})`;
+        ctxD.fillRect(x, y, 12, 3);
       }
     }
-    for (let i = 0; i < 7500; i++) {
+    // Cracked desert earth dry patches
+    ctxD.strokeStyle = 'rgba(116, 68, 32, 0.34)';
+    ctxD.lineWidth = 2;
+    ctxB.strokeStyle = '#383838';
+    ctxB.lineWidth = 2;
+    for (let i = 0; i < 42; i++) {
+      let cx = rand() * S;
+      let cy = rand() * S;
+      ctxD.beginPath();
+      ctxB.beginPath();
+      ctxD.moveTo(cx, cy);
+      ctxB.moveTo(cx, cy);
+      for (let s = 0; s < 5; s++) {
+        cx += (rand() - 0.5) * 44;
+        cy += (rand() - 0.5) * 44;
+        ctxD.lineTo(cx, cy);
+        ctxB.lineTo(cx, cy);
+      }
+      ctxD.stroke();
+      ctxB.stroke();
+    }
+    for (let i = 0; i < 16000; i++) {
       const x = rand() * S;
       const y = rand() * S;
-      ctxD.fillStyle = rand() > 0.5 ? 'rgba(255,232,190,0.22)' : 'rgba(135,84,38,0.18)';
-      ctxD.fillRect(x, y, 2, 2);
+      ctxD.fillStyle = rand() > 0.5 ? 'rgba(255,232,190,0.24)' : 'rgba(135,84,38,0.2)';
+      ctxD.fillRect(x, y, 2.5, 2.5);
     }
   } else {
-    // night_neon_city: dark wet urban metro plaza paving with subtle expansion joints & reflections
-    ctxD.fillStyle = '#151a28';
+    // night_neon_city: dark wet urban metro plaza paving with expansion joints & puddle specular variation
+    ctxD.fillStyle = '#141926';
     ctxD.fillRect(0, 0, S, S);
-    ctxR.fillStyle = '#383838';
+    ctxR.fillStyle = '#323232';
     ctxR.fillRect(0, 0, S, S);
     ctxB.fillStyle = '#808080';
     ctxB.fillRect(0, 0, S, S);
 
-    ctxD.strokeStyle = 'rgba(40, 54, 82, 0.55)';
-    ctxD.lineWidth = 2;
-    ctxB.strokeStyle = '#383838';
-    ctxB.lineWidth = 2;
-    for (let g = 0; g < S; g += 64) {
+    ctxD.strokeStyle = 'rgba(42, 58, 88, 0.58)';
+    ctxD.lineWidth = 3;
+    ctxB.strokeStyle = '#343434';
+    ctxB.lineWidth = 3;
+    for (let g = 0; g < S; g += 128) {
       ctxD.beginPath();
       ctxD.moveTo(g, 0);
       ctxD.lineTo(g, S);
@@ -675,19 +940,19 @@ function createTerrainPbrSet(envId: DriveEnvironmentId): TerrainPbrSet {
       ctxB.lineTo(S, g);
       ctxB.stroke();
     }
-    for (let i = 0; i < 4000; i++) {
+    for (let i = 0; i < 9000; i++) {
       const x = rand() * S;
       const y = rand() * S;
-      const rv = Math.floor(20 + rand() * 88);
+      const rv = Math.floor(16 + rand() * 82);
       ctxR.fillStyle = `rgb(${rv},${rv},${rv})`;
-      ctxR.fillRect(x, y, 4, 4);
+      ctxR.fillRect(x, y, 5, 5);
     }
   }
 
   return {
-    map: finalizeTexture(cDiff, { repeatX: 28, repeatY: 28, srgb: true }),
-    roughnessMap: finalizeTexture(cRough, { repeatX: 28, repeatY: 28, srgb: false }),
-    bumpMap: finalizeTexture(cBump, { repeatX: 28, repeatY: 28, srgb: false }),
+    map: finalizeTexture(cDiff, { repeatX: 28, repeatY: 28, srgb: true, anisotropy: 16 }),
+    roughnessMap: finalizeTexture(cRough, { repeatX: 28, repeatY: 28, srgb: false, anisotropy: 16 }),
+    bumpMap: finalizeTexture(cBump, { repeatX: 28, repeatY: 28, srgb: false, anisotropy: 16 }),
   };
 }
 
@@ -853,6 +1118,124 @@ function createBrakeMarkerTexture(distanceLabel: string): THREE.CanvasTexture {
   return finalizeTexture(c, { repeatX: 1, repeatY: 1, srgb: true });
 }
 
+function createNeonBillboardTexture(): THREE.CanvasTexture {
+  const [c, ctx] = makeCanvas(256, 512);
+  ctx.fillStyle = '#070b18';
+  ctx.fillRect(0, 0, 256, 512);
+
+  // Outer glowing cyan/magenta frame
+  ctx.strokeStyle = '#22d3ee';
+  ctx.lineWidth = 10;
+  ctx.strokeRect(10, 10, 236, 492);
+  ctx.strokeStyle = '#ec4899';
+  ctx.lineWidth = 4;
+  ctx.strokeRect(24, 24, 208, 464);
+
+  // Futuristic vertical neon bars & typography
+  ctx.fillStyle = '#38bdf8';
+  ctx.font = '900 48px Inter, system-ui, sans-serif';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText('APEX', 128, 108);
+
+  ctx.fillStyle = '#f472b6';
+  ctx.font = '900 44px Inter, system-ui, sans-serif';
+  ctx.fillText('NEO', 128, 206);
+
+  ctx.fillStyle = '#facc15';
+  ctx.fillRect(46, 260, 164, 14);
+  ctx.fillStyle = '#22d3ee';
+  ctx.fillRect(46, 292, 164, 8);
+
+  ctx.fillStyle = '#e0f2fe';
+  ctx.font = 'bold 34px Inter, system-ui, sans-serif';
+  ctx.fillText('GT-X', 128, 368);
+
+  ctx.fillStyle = '#ec4899';
+  ctx.fillRect(58, 424, 140, 18);
+
+  return finalizeTexture(c, { repeatX: 1, repeatY: 1, srgb: true });
+}
+
+function createLampPoolTexture(): THREE.CanvasTexture {
+  const [c, ctx] = makeCanvas(256, 256);
+  const g = ctx.createRadialGradient(128, 128, 6, 128, 128, 122);
+  g.addColorStop(0.0, 'rgba(255, 224, 166, 0.78)');
+  g.addColorStop(0.32, 'rgba(255, 198, 120, 0.36)');
+  g.addColorStop(0.68, 'rgba(90, 168, 255, 0.12)');
+  g.addColorStop(1.0, 'rgba(0, 0, 0, 0)');
+  ctx.fillStyle = g;
+  ctx.fillRect(0, 0, 256, 256);
+  return finalizeTexture(c, { repeatX: 1, repeatY: 1, srgb: true, anisotropy: 8 });
+}
+
+function createSpectatorStandTexture(): THREE.CanvasTexture {
+  const [c, ctx] = makeCanvas(512, 256);
+  const rand = seededRand(55129);
+  ctx.fillStyle = '#2a3240';
+  ctx.fillRect(0, 0, 512, 256);
+
+  const seatColors = ['#dc2626', '#2563eb', '#f8fafc', '#eab308', '#10b981', '#f97316', '#cbd5e1'];
+  for (let row = 0; row < 8; row++) {
+    const ry = row * 32;
+    ctx.fillStyle = row % 2 === 0 ? '#334155' : '#1e293b';
+    ctx.fillRect(0, ry, 512, 32);
+    for (let col = 0; col < 42; col++) {
+      if (rand() < 0.14) continue;
+      const sx = col * 12 + 3;
+      ctx.fillStyle = seatColors[Math.floor(rand() * seatColors.length)];
+      ctx.fillRect(sx, ry + 10, 7, 16);
+      ctx.fillStyle = '#f1c29b';
+      ctx.beginPath();
+      ctx.arc(sx + 3.5, ry + 7, 3, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  }
+  return finalizeTexture(c, { repeatX: 2, repeatY: 1, srgb: true, anisotropy: 16 });
+}
+
+function createOceanWaveNormalTexture(): THREE.CanvasTexture {
+  const S = 512;
+  const [c, ctx] = makeCanvas(S, S);
+  const img = ctx.createImageData(S, S);
+  const data = img.data;
+  const hMap = new Float32Array(S * S);
+
+  // Seamless periodic multi-octave height field for wave normals
+  for (let y = 0; y < S; y++) {
+    const ny = (y / S) * Math.PI * 2;
+    for (let x = 0; x < S; x++) {
+      const nx = (x / S) * Math.PI * 2;
+      const h =
+        Math.sin(nx * 2 + ny * 1) * 0.35 +
+        Math.cos(nx * 3 - ny * 4) * 0.25 +
+        Math.sin(nx * 7 + ny * 5) * 0.16 +
+        Math.cos(nx * 11 - ny * 9) * 0.1 +
+        Math.sin(nx * 17 + ny * 15) * 0.06;
+      hMap[y * S + x] = h;
+    }
+  }
+
+  for (let y = 0; y < S; y++) {
+    const ym = (y - 1 + S) % S;
+    const yp = (y + 1) % S;
+    for (let x = 0; x < S; x++) {
+      const xm = (x - 1 + S) % S;
+      const xp = (x + 1) % S;
+      const dx = (hMap[y * S + xp] - hMap[y * S + xm]) * 2.2;
+      const dy = (hMap[yp * S + x] - hMap[ym * S + x]) * 2.2;
+      const invLen = 1 / Math.hypot(dx, dy, 1);
+      const idx = (y * S + x) * 4;
+      data[idx] = Math.round((-dx * invLen * 0.5 + 0.5) * 255);
+      data[idx + 1] = Math.round((-dy * invLen * 0.5 + 0.5) * 255);
+      data[idx + 2] = Math.round((invLen * 0.5 + 0.5) * 255);
+      data[idx + 3] = 255;
+    }
+  }
+  ctx.putImageData(img, 0, 0);
+  return finalizeTexture(c, { repeatX: 1, repeatY: 1, srgb: false, anisotropy: 16 });
+}
+
 let cachedBundle: DrivePbrTextureBundle | null = null;
 
 export function getDrivePbrTextures(): DrivePbrTextureBundle {
@@ -883,7 +1266,11 @@ export function getDrivePbrTextures(): DrivePbrTextureBundle {
     );
   }
 
+  const roadNormalMap = createRoadAggregateNormalMap();
   const sky = createSkyscraperTextures();
+  const neonBillboardMap = createNeonBillboardTexture();
+  const lampPoolMap = createLampPoolTexture();
+  const spectatorStandMap = createSpectatorStandTexture();
   const bark = createBarkTextures();
   const cliff = createCliffTextures();
   const gantryRaceBanner = createBannerTexture('#0f172a', '#ef4444', 'ATELIER GP', 'FIA CIRCUIT · SECTOR TIMING');
@@ -894,8 +1281,12 @@ export function getDrivePbrTextures(): DrivePbrTextureBundle {
   const brakeBoard100 = createBrakeMarkerTexture('100');
 
   allTex.push(
+    roadNormalMap,
     sky.map,
     sky.emissive,
+    neonBillboardMap,
+    lampPoolMap,
+    spectatorStandMap,
     bark.map,
     bark.bump,
     cliff.map,
@@ -911,8 +1302,12 @@ export function getDrivePbrTextures(): DrivePbrTextureBundle {
   cachedBundle = {
     roads,
     terrains,
+    roadNormalMap,
     skyscraperMap: sky.map,
     skyscraperEmissive: sky.emissive,
+    neonBillboardMap,
+    lampPoolMap,
+    spectatorStandMap,
     barkMap: bark.map,
     barkBump: bark.bump,
     cliffMap: cliff.map,
@@ -932,20 +1327,233 @@ export function getDrivePbrTextures(): DrivePbrTextureBundle {
 }
 
 /**
+ * Custom Rayleigh/Mie Atmospheric Scattering Sky Dome Shader for Drive Mode:
+ * seamlessly blends zenith-to-horizon scattering, solar Mie aureole, wispy clouds,
+ * twinkling night stars, cyberpunk city horizon glow, and distance-matched FogExp2 horizon haze.
+ */
+export function createAtmosphericSkyDome(initialCfg: DriveEnvVisualConfig): {
+  mesh: THREE.Mesh;
+  updateVisualConfig: (cfg: DriveEnvVisualConfig) => void;
+  updatePosition: (worldX: number, worldZ: number, timeSec: number) => void;
+  dispose: () => void;
+} {
+  const geo = new THREE.SphereGeometry(1680, 36, 22);
+  const uniforms = {
+    uSkyTop: { value: new THREE.Color(initialCfg.skyTop) },
+    uSkyMid: { value: new THREE.Color(initialCfg.skyMid) },
+    uSkyHorizon: { value: new THREE.Color(initialCfg.skyHorizon) },
+    uGroundBounce: { value: new THREE.Color(initialCfg.groundBounce) },
+    uFogColor: { value: new THREE.Color(initialCfg.fogHex) },
+    uSunDir: { value: new THREE.Vector3(...initialCfg.sunDir).normalize() },
+    uSunColor: { value: new THREE.Color(initialCfg.sunColor) },
+    uSunSize: { value: initialCfg.sunSize },
+    uCloudAlpha: { value: initialCfg.cloudAlpha },
+    uHasStars: { value: initialCfg.hasStars ? 1.0 : 0.0 },
+    uHasNeonHorizon: { value: initialCfg.hasNeonHorizon ? 1.0 : 0.0 },
+    uTime: { value: 0 },
+  };
+
+  const mat = new THREE.ShaderMaterial({
+    uniforms,
+    side: THREE.BackSide,
+    depthWrite: false,
+    fog: false,
+    vertexShader: /* glsl */ `
+      varying vec3 vLocalDir;
+      void main() {
+        vLocalDir = normalize(position);
+        gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+      }
+    `,
+    fragmentShader: /* glsl */ `
+      uniform vec3 uSkyTop;
+      uniform vec3 uSkyMid;
+      uniform vec3 uSkyHorizon;
+      uniform vec3 uGroundBounce;
+      uniform vec3 uFogColor;
+      uniform vec3 uSunDir;
+      uniform vec3 uSunColor;
+      uniform float uSunSize;
+      uniform float uCloudAlpha;
+      uniform float uHasStars;
+      uniform float uHasNeonHorizon;
+      uniform float uTime;
+
+      varying vec3 vLocalDir;
+
+      float hash21(vec2 p) {
+        p = fract(p * vec2(123.34, 456.21));
+        p += dot(p, p + 45.32);
+        return fract(p.x * p.y);
+      }
+
+      float noise2D(vec2 p) {
+        vec2 i = floor(p);
+        vec2 f = fract(p);
+        f = f * f * (3.0 - 2.0 * f);
+        float a = hash21(i);
+        float b = hash21(i + vec2(1.0, 0.0));
+        float c = hash21(i + vec2(0.0, 1.0));
+        float d = hash21(i + vec2(1.0, 1.0));
+        return mix(mix(a, b, f.x), mix(c, d, f.x), f.y);
+      }
+
+      float fbm(vec2 p) {
+        float v = 0.0;
+        float a = 0.5;
+        for (int i = 0; i < 4; i++) {
+          v += a * noise2D(p);
+          p = p * 2.04 + vec2(1.7, 9.2);
+          a *= 0.5;
+        }
+        return v;
+      }
+
+      void main() {
+        vec3 dir = normalize(vLocalDir);
+        float elev = dir.y;
+
+        // Rayleigh vertical atmospheric gradient
+        float upT = clamp(elev, 0.0, 1.0);
+        float rayleighCurve = pow(1.0 - upT, 2.75);
+        vec3 skyGrad = mix(uSkyTop, uSkyMid, smoothstep(0.55, 0.14, upT));
+        skyGrad = mix(skyGrad, uSkyHorizon, rayleighCurve);
+
+        // Mie forward-scattering solar glow & crisp solar disc
+        vec3 sunDir = normalize(uSunDir);
+        float sunCos = max(dot(dir, sunDir), 0.0);
+        float mieWide = pow(sunCos, 6.0) * 0.34;
+        float mieHalo = pow(sunCos, 72.0) * 0.72;
+        float sunDisc = smoothstep(1.0 - uSunSize * 0.028, 1.0 - uSunSize * 0.006, sunCos) * 1.45;
+        skyGrad += uSunColor * (mieWide + mieHalo + sunDisc) * smoothstep(-0.08, 0.06, elev);
+
+        // Dual-layer volumetric-style drifting clouds (high cirrus + sunlit low cumulus deck)
+        if (uCloudAlpha > 0.04 && elev > 0.025) {
+          // Layer 1: Low-altitude sculpted cumulus deck with shaded undersides & Mie silver lining
+          vec2 lowUv = dir.xz / (elev + 0.14) * 1.15 + vec2(uTime * 0.009, uTime * 0.0045);
+          float cLow = fbm(lowUv);
+          float cLowLit = fbm(lowUv + normalize(sunDir.xz + vec2(0.001)) * 0.14);
+          float lowMask = smoothstep(0.45, 0.76, cLow) * smoothstep(0.025, 0.22, elev) * uCloudAlpha;
+          float selfShade = clamp((cLow - cLowLit) * 2.4 + 0.55, 0.0, 1.0);
+          vec3 cloudShadowCol = mix(uSkyMid * 0.68, uSkyHorizon * 0.85, 0.55);
+          vec3 cloudSunCol = mix(vec3(1.0, 0.98, 0.95), uSunColor * 1.15, 0.52);
+          float silverLining = pow(sunCos, 6.0) * (1.0 - smoothstep(0.62, 0.86, cLow)) * 0.65;
+          vec3 lowCloudCol = mix(cloudShadowCol, cloudSunCol, selfShade) + uSunColor * silverLining;
+          skyGrad = mix(skyGrad, lowCloudCol, clamp(lowMask, 0.0, 0.88));
+
+          // Layer 2: High-altitude drifting wispy cirrus streaks
+          vec2 highUv = dir.xz / (elev + 0.26) * 2.45 + vec2(-uTime * 0.005, uTime * 0.007);
+          float cHigh = fbm(highUv * vec2(1.8, 0.75));
+          float highMask = smoothstep(0.54, 0.84, cHigh) * smoothstep(0.08, 0.35, elev) * uCloudAlpha * 0.48;
+          vec3 highCol = mix(uSkyHorizon * 1.04, uSunColor * 1.08, pow(sunCos, 2.0) * 0.55);
+          skyGrad = mix(skyGrad, highCol, clamp(highMask, 0.0, 0.65));
+        }
+
+        // Twinkling stars in Midnight / Night Neon City
+        if (uHasStars > 0.5 && elev > 0.05) {
+          vec2 starGrid = floor(dir.xz / (elev + 0.25) * 135.0);
+          float sRand = hash21(starGrid);
+          if (sRand > 0.992) {
+            float twinkle = 0.6 + 0.4 * sin(uTime * 2.4 + sRand * 120.0);
+            skyGrad += vec3(0.85, 0.93, 1.0) * twinkle * smoothstep(0.05, 0.26, elev);
+          }
+        }
+
+        // Cyberpunk neon city skyline mist glow near horizon
+        if (uHasNeonHorizon > 0.5) {
+          float az = atan(dir.z, dir.x);
+          float band = exp(-abs(elev - 0.03) * 18.0);
+          float neonWave = 0.5 + 0.5 * sin(az * 7.0 + 1.2);
+          vec3 neonCol = mix(vec3(0.04, 0.72, 0.88), vec3(0.92, 0.24, 0.62), neonWave);
+          skyGrad += neonCol * band * 0.42;
+        }
+
+        // Below horizon ground bounce
+        vec3 col = elev >= 0.0
+          ? skyGrad
+          : mix(uSkyHorizon, uGroundBounce, smoothstep(0.0, -0.25, elev));
+
+        // Seamless volumetric-style horizon fog band blending directly into FogExp2
+        float horizonFogBand = exp(-abs(elev) * 11.5);
+        col = mix(col, uFogColor, clamp(horizonFogBand * 0.72, 0.0, 0.85));
+
+        gl_FragColor = vec4(col, 1.0);
+      }
+    `,
+  });
+
+  const mesh = new THREE.Mesh(geo, mat);
+  mesh.frustumCulled = false;
+  mesh.renderOrder = -2;
+
+  // Procedural Sun Lensflare anchored along the sky dome sun vector (subtle golden bokeh)
+  const flareTextures = createSunLensflareTextures();
+  const lensflare = new Lensflare();
+  const flareColor = new THREE.Color(initialCfg.sunColor);
+  lensflare.addElement(new LensflareElement(flareTextures.mainFlare, 240, 0.0, flareColor));
+  lensflare.addElement(new LensflareElement(flareTextures.ringFlare, 82, 0.24, flareColor));
+  lensflare.addElement(new LensflareElement(flareTextures.hexFlare, 54, 0.48, flareColor));
+  lensflare.addElement(new LensflareElement(flareTextures.hexFlare, 36, 0.68, flareColor));
+  const sunDist = 1420;
+  const sunVec = new THREE.Vector3(...initialCfg.sunDir).normalize();
+  lensflare.position.copy(sunVec).multiplyScalar(sunDist);
+  lensflare.visible = !initialCfg.hasStars && !initialCfg.isDarkHeadlights && initialCfg.fogDensity < 0.002;
+  mesh.add(lensflare);
+
+  return {
+    mesh,
+    updateVisualConfig: (cfg: DriveEnvVisualConfig) => {
+      uniforms.uSkyTop.value.set(cfg.skyTop);
+      uniforms.uSkyMid.value.set(cfg.skyMid);
+      uniforms.uSkyHorizon.value.set(cfg.skyHorizon);
+      uniforms.uGroundBounce.value.set(cfg.groundBounce);
+      uniforms.uFogColor.value.setHex(cfg.fogHex);
+      uniforms.uSunDir.value.set(...cfg.sunDir).normalize();
+      uniforms.uSunColor.value.set(cfg.sunColor);
+      uniforms.uSunSize.value = cfg.sunSize;
+      uniforms.uCloudAlpha.value = cfg.cloudAlpha;
+      uniforms.uHasStars.value = cfg.hasStars ? 1.0 : 0.0;
+      uniforms.uHasNeonHorizon.value = cfg.hasNeonHorizon ? 1.0 : 0.0;
+
+      sunVec.set(...cfg.sunDir).normalize();
+      lensflare.position.copy(sunVec).multiplyScalar(sunDist);
+      // Enable subtle sun lensflare on bright / golden-hour skies (coastal, desert, sunset, clear circuit)
+      const isSunnyOrGolden = !cfg.hasStars && cfg.fogDensity < 0.0019 && cfg.cloudAlpha < 0.68;
+      lensflare.visible = isSunnyOrGolden;
+    },
+    updatePosition: (worldX: number, worldZ: number, timeSec: number) => {
+      mesh.position.set(worldX, 0, worldZ);
+      uniforms.uTime.value = timeSec;
+    },
+    dispose: () => {
+      lensflare.dispose();
+      flareTextures.mainFlare.dispose();
+      flareTextures.ringFlare.dispose();
+      flareTextures.hexFlare.dispose();
+      geo.dispose();
+      mat.dispose();
+    },
+  };
+}
+
+/**
  * Custom animated reflective Ocean Water Shader for Coastal Highway:
  * multi-frequency Gerstner wave ripples, Fresnel sky/sun golden-hour reflection,
  * deep turquoise-to-aqua water tint, and animated white shoreline foam near x ~ 195–245!
  */
 export function createCoastalOceanWater(): {
   mesh: THREE.Mesh;
+  syncVisualConfig: (cfg: DriveEnvVisualConfig) => void;
   update: (timeSec: number, cameraPos: THREE.Vector3) => void;
   dispose: () => void;
 } {
   const geo = new THREE.PlaneGeometry(4200, 4200, 96, 96);
   geo.rotateX(-Math.PI / 2);
+  const waveNormalMap = createOceanWaveNormalTexture();
 
   const uniforms = {
     uTime: { value: 0 },
+    uNormalMap: { value: waveNormalMap },
     uSunDir: { value: new THREE.Vector3(0.76, 0.28, 0.58).normalize() },
     uSunColor: { value: new THREE.Color(0xffd79e) },
     uSkyColor: { value: new THREE.Color(0x93c5fd) },
@@ -965,8 +1573,8 @@ export function createCoastalOceanWater(): {
 
       void main() {
         vec4 worldPos = modelMatrix * vec4(position, 1.0);
-        float w1 = sin(worldPos.x * 0.055 + uTime * 1.45) * cos(worldPos.z * 0.042 + uTime * 1.15) * 0.28;
-        float w2 = sin(worldPos.x * 0.13 - worldPos.z * 0.09 + uTime * 2.2) * 0.11;
+        float w1 = sin(worldPos.x * 0.055 + uTime * 1.45) * cos(worldPos.z * 0.042 + uTime * 1.15) * 0.32;
+        float w2 = sin(worldPos.x * 0.13 - worldPos.z * 0.09 + uTime * 2.2) * 0.12;
         worldPos.y += w1 + w2;
         vWaveH = w1 + w2;
         vWorldPos = worldPos.xyz;
@@ -975,6 +1583,7 @@ export function createCoastalOceanWater(): {
     `,
     fragmentShader: /* glsl */ `
       uniform float uTime;
+      uniform sampler2D uNormalMap;
       uniform vec3 uSunDir;
       uniform vec3 uSunColor;
       uniform vec3 uSkyColor;
@@ -987,43 +1596,47 @@ export function createCoastalOceanWater(): {
       varying float vWaveH;
 
       void main() {
-        // Analytical multi-octave ripple normal
-        float nx = cos(vWorldPos.x * 0.09 + uTime * 1.6) * 0.16 +
-                   cos(vWorldPos.x * 0.27 - vWorldPos.z * 0.19 + uTime * 2.8) * 0.09 +
-                   sin(vWorldPos.x * 0.65 + vWorldPos.z * 0.45 - uTime * 3.5) * 0.045;
-        float nz = sin(vWorldPos.z * 0.08 + uTime * 1.35) * 0.16 +
-                   sin(vWorldPos.z * 0.24 + vWorldPos.x * 0.21 - uTime * 2.4) * 0.09 +
-                   cos(vWorldPos.z * 0.58 - vWorldPos.x * 0.48 + uTime * 3.2) * 0.045;
+        // Dual scrolling procedural normal map layers + analytical Gerstner wave normals
+        vec2 uv1 = vWorldPos.xz * 0.018 + vec2(uTime * 0.022, uTime * 0.014);
+        vec2 uv2 = vWorldPos.xz * 0.043 - vec2(uTime * 0.016, -uTime * 0.025);
+        vec3 nMap1 = texture2D(uNormalMap, uv1).rgb * 2.0 - 1.0;
+        vec3 nMap2 = texture2D(uNormalMap, uv2).rgb * 2.0 - 1.0;
+
+        float nx = (nMap1.x * 0.34 + nMap2.x * 0.22) +
+                   cos(vWorldPos.x * 0.09 + uTime * 1.6) * 0.14;
+        float nz = (nMap1.y * 0.34 + nMap2.y * 0.22) +
+                   sin(vWorldPos.z * 0.08 + uTime * 1.35) * 0.14;
         vec3 N = normalize(vec3(-nx, 1.0, -nz));
         vec3 V = normalize(cameraPosition - vWorldPos);
         vec3 L = normalize(uSunDir);
 
-        // Shallow turquoise near coastline (x ~ 180..320) transitioning to deep Pacific blue
-        float shoreDist = clamp((vWorldPos.x - 190.0) / 145.0, 0.0, 1.0);
+        // Shallow turquoise near coastline (x ~ 180..325) transitioning to deep Pacific navy
+        float shoreDist = clamp((vWorldPos.x - 188.0) / 145.0, 0.0, 1.0);
         vec3 waterBase = mix(uShallowColor, uDeepColor, shoreDist);
 
         // Schlick Fresnel sky reflection
-        float fresnel = pow(1.0 - max(dot(N, V), 0.0), 4.0);
-        vec3 col = mix(waterBase, uSkyColor, clamp(0.18 + fresnel * 0.72, 0.0, 0.92));
+        float fresnel = pow(1.0 - max(dot(N, V), 0.0), 4.2);
+        vec3 col = mix(waterBase, uSkyColor, clamp(0.16 + fresnel * 0.74, 0.0, 0.92));
 
         // Crisp sun glitter specular highlight
         vec3 H = normalize(L + V);
-        float spec = pow(max(dot(N, H), 0.0), 140.0);
-        float broadSpec = pow(max(dot(N, H), 0.0), 22.0) * 0.28;
-        col += uSunColor * (spec * 2.4 + broadSpec);
+        float spec = pow(max(dot(N, H), 0.0), 160.0);
+        float broadSpec = pow(max(dot(N, H), 0.0), 24.0) * 0.26;
+        col += uSunColor * (spec * 2.1 + broadSpec);
 
-        // Animated white surf shoreline foam bands
-        float foamZone = 1.0 - smoothstep(182.0, 232.0, vWorldPos.x);
-        float foamWave = sin(vWorldPos.x * 0.42 - uTime * 2.8 + sin(vWorldPos.z * 0.06) * 3.2);
-        float foamMask = foamZone * smoothstep(0.15, 0.78, foamWave + vWaveH * 1.4);
-        col = mix(col, vec3(0.96, 0.98, 1.0), clamp(foamMask * 0.85, 0.0, 0.9));
+        // Multi-band animated white surf shoreline foam
+        float foamZone = 1.0 - smoothstep(180.0, 238.0, vWorldPos.x);
+        float foamWave1 = sin(vWorldPos.x * 0.44 - uTime * 2.9 + sin(vWorldPos.z * 0.06) * 3.4);
+        float foamWave2 = sin(vWorldPos.x * 0.78 - uTime * 3.8 + cos(vWorldPos.z * 0.11) * 2.2);
+        float foamMask = foamZone * smoothstep(0.12, 0.76, foamWave1 * 0.65 + foamWave2 * 0.35 + vWaveH * 1.3);
+        col = mix(col, vec3(0.95, 0.98, 1.0), clamp(foamMask * 0.88, 0.0, 0.92));
 
         // Exponential distance fog matching scene FogExp2
         float dist = length(cameraPosition - vWorldPos);
         float fogFactor = 1.0 - exp(-pow(dist * uFogDensity, 2.0));
         col = mix(col, uFogColor, clamp(fogFactor, 0.0, 1.0));
 
-        gl_FragColor = vec4(col, 0.94);
+        gl_FragColor = vec4(col, 0.95);
       }
     `,
   });
@@ -1034,10 +1647,18 @@ export function createCoastalOceanWater(): {
 
   return {
     mesh,
+    syncVisualConfig: (cfg: DriveEnvVisualConfig) => {
+      uniforms.uSunDir.value.set(...cfg.sunDir).normalize();
+      uniforms.uSunColor.value.set(cfg.sunColor);
+      uniforms.uSkyColor.value.set(cfg.skyMid);
+      uniforms.uFogColor.value.setHex(cfg.fogHex);
+      uniforms.uFogDensity.value = cfg.fogDensity;
+    },
     update: (timeSec: number) => {
       uniforms.uTime.value = timeSec;
     },
     dispose: () => {
+      waveNormalMap.dispose();
       geo.dispose();
       mat.dispose();
     },
@@ -1102,17 +1723,25 @@ export interface UpgradedPropGeometries {
   // Desert layered sandstone mesa & desert scrub cluster
   desertMesa: THREE.BufferGeometry;
   desertScrub: THREE.BufferGeometry;
-  // Race circuit stacked tire barrier
+  // Race circuit stacked tire barrier + FIA steel catch-fence segment
   tireBarrier: THREE.BufferGeometry;
-  // Night Neon City skyscraper tower & glowing rooftop trim & curved LED streetlamp
+  catchFenceSegment: THREE.BufferGeometry;
+  // Night Neon City skyscraper tower, glowing rooftop trim, vertical neon billboard, LED streetlamp, volumetric cone & warm road light pool
   skyscraperTower: THREE.BufferGeometry;
   skyscraperCrown: THREE.BufferGeometry;
+  neonBillboard: THREE.BufferGeometry;
   streetlampPole: THREE.BufferGeometry;
   streetlampHead: THREE.BufferGeometry;
+  streetlampCone: THREE.BufferGeometry;
+  lampLightPool: THREE.BufferGeometry;
   // Guardrail post + W-beam rail segment
   guardrailPost: THREE.BufferGeometry;
   // Coastal / Alpine jagged boulder / cliff outcrop
   cliffBoulder: THREE.BufferGeometry;
+  // Dense roadside micro-detail instancing: 3D wind-swaying grass tuft, pebble cluster, wind-sculpted snowdrift
+  grassTuft: THREE.BufferGeometry;
+  pebbleCluster: THREE.BufferGeometry;
+  snowdriftMound: THREE.BufferGeometry;
   dispose: () => void;
 }
 
@@ -1305,6 +1934,41 @@ export function createUpgradedPropGeometries(): UpgradedPropGeometries {
   const streetlampHead = new THREE.BoxGeometry(0.85, 0.16, 0.36);
   streetlampHead.translate(2.1, 7.12, 0);
 
+  // Soft volumetric light cone beneath Night Neon City streetlamp head
+  const streetlampCone = new THREE.ConeGeometry(4.2, 6.9, 14, 1, true);
+  streetlampCone.translate(2.15, 3.65, 0);
+
+  // Soft warm light pool projected on wet tarmac beneath each Night City streetlamp
+  const lampLightPool = new THREE.PlaneGeometry(14.5, 14.5);
+  lampLightPool.rotateX(-Math.PI / 2);
+  lampLightPool.translate(2.4, 0.09, 0);
+
+  // Vertical glowing neon billboard mounted on Night Neon City skyscraper facade
+  const neonBillboard = new THREE.BoxGeometry(0.45, 0.38, 0.22);
+  neonBillboard.translate(0.54, 0.56, 0);
+
+  // FIA Race Circuit Steel Catch-Fence Segment (concrete base barrier + angled steel posts + horizontal safety cables)
+  const fenceParts: THREE.BufferGeometry[] = [];
+  const concreteBase = new THREE.BoxGeometry(0.42, 0.92, 5.2);
+  concreteBase.translate(0, 0.46, 0);
+  fenceParts.push(concreteBase);
+  for (const fz of [-2.2, 0, 2.2]) {
+    const fPost = new THREE.BoxGeometry(0.11, 3.1, 0.11);
+    fPost.translate(0, 2.05, fz);
+    fenceParts.push(fPost);
+    const overhang = new THREE.BoxGeometry(0.65, 0.09, 0.09);
+    overhang.rotateZ(0.45);
+    overhang.translate(-0.26, 3.65, fz);
+    fenceParts.push(overhang);
+  }
+  for (const fy of [1.45, 2.05, 2.65, 3.25]) {
+    const cable = new THREE.BoxGeometry(0.05, 0.05, 5.2);
+    cable.translate(0, fy, 0);
+    fenceParts.push(cable);
+  }
+  const catchFenceSegment = mergeSimpleGeometries(fenceParts);
+  fenceParts.forEach((g) => g.dispose());
+
   // 7. Highway Steel/Wood Guardrail Section
   const railParts: THREE.BufferGeometry[] = [];
   const postL = new THREE.BoxGeometry(0.18, 1.05, 0.18);
@@ -1320,6 +1984,58 @@ export function createUpgradedPropGeometries(): UpgradedPropGeometries {
   // 8. Jagged Coastal / Alpine Rock Outcrop
   const cliffBoulder = buildOrganicDisplacedBlob(1.45, 1, 19.7, 0.74);
 
+  // 9. Multi-Blade 3D Wind-Swaying Grass & Scrub Tuft (6 arched tapered blades per cluster)
+  const grassParts: THREE.BufferGeometry[] = [];
+  for (let b = 0; b < 6; b++) {
+    const ang = (b / 6) * Math.PI * 2 + (b % 2) * 0.28;
+    const h = 0.52 + (b % 3) * 0.22;
+    const w = 0.14 + (b % 2) * 0.05;
+    const blade = new THREE.PlaneGeometry(w, h, 1, 3);
+    const p = blade.attributes.position as THREE.BufferAttribute;
+    for (let vi = 0; vi < p.count; vi++) {
+      const bx = p.getX(vi);
+      const by = p.getY(vi) + h * 0.5; // 0..h
+      const t = by / h;
+      const taper = 1 - t * 0.88;
+      const bend = t * t * 0.24;
+      p.setXYZ(vi, bx * taper, by, bend);
+    }
+    blade.computeVertexNormals();
+    blade.rotateY(ang);
+    blade.translate(Math.cos(ang) * 0.16, 0, Math.sin(ang) * 0.16);
+    grassParts.push(blade);
+  }
+  const grassTuft = mergeSimpleGeometries(grassParts);
+  grassParts.forEach((g) => g.dispose());
+
+  // 10. 3D Roadside Pebble & Rock Outcrop Cluster (4 asymmetric stones)
+  const pebbleParts: THREE.BufferGeometry[] = [];
+  const pebDefs: Array<[number, number, number, number, number]> = [
+    [0, 0.22, 0, 0.42, 3.1],
+    [0.44, 0.14, 0.26, 0.26, 7.4],
+    [-0.36, 0.16, 0.22, 0.30, 11.2],
+    [0.12, 0.12, -0.38, 0.22, 15.8],
+  ];
+  for (const [px, py, pz, r, seed] of pebDefs) {
+    const stone = buildOrganicDisplacedBlob(r, 1, seed, 0.62);
+    stone.translate(px, py, pz);
+    pebbleParts.push(stone);
+  }
+  const pebbleCluster = mergeSimpleGeometries(pebbleParts);
+  pebbleParts.forEach((g) => g.dispose());
+
+  // 11. Wind-Sculpted Alpine Snowdrift Bank Mound
+  const driftParts: THREE.BufferGeometry[] = [];
+  const driftMain = buildOrganicDisplacedBlob(1.65, 1, 22.4, 0.36);
+  driftMain.scale(1.15, 1.0, 2.25);
+  driftMain.translate(0, 0.26, 0);
+  const driftTail = buildOrganicDisplacedBlob(1.05, 1, 29.1, 0.32);
+  driftTail.scale(0.95, 0.9, 1.85);
+  driftTail.translate(0.55, 0.16, 1.45);
+  driftParts.push(driftMain, driftTail);
+  const snowdriftMound = mergeSimpleGeometries(driftParts);
+  driftParts.forEach((g) => g.dispose());
+
   return {
     oakTrunk,
     oakCanopy,
@@ -1331,12 +2047,19 @@ export function createUpgradedPropGeometries(): UpgradedPropGeometries {
     desertMesa,
     desertScrub,
     tireBarrier,
+    catchFenceSegment,
     skyscraperTower,
     skyscraperCrown,
+    neonBillboard,
     streetlampPole,
     streetlampHead,
+    streetlampCone,
+    lampLightPool,
     guardrailPost,
     cliffBoulder,
+    grassTuft,
+    pebbleCluster,
+    snowdriftMound,
     dispose: () => {
       oakTrunk.dispose();
       oakCanopy.dispose();
@@ -1348,12 +2071,19 @@ export function createUpgradedPropGeometries(): UpgradedPropGeometries {
       desertMesa.dispose();
       desertScrub.dispose();
       tireBarrier.dispose();
+      catchFenceSegment.dispose();
       skyscraperTower.dispose();
       skyscraperCrown.dispose();
+      neonBillboard.dispose();
       streetlampPole.dispose();
       streetlampHead.dispose();
+      streetlampCone.dispose();
+      lampLightPool.dispose();
       guardrailPost.dispose();
       cliffBoulder.dispose();
+      grassTuft.dispose();
+      pebbleCluster.dispose();
+      snowdriftMound.dispose();
     },
   };
 }

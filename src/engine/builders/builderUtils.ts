@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import type {
+  ExplodedMicroNode,
   SubAssemblyDef,
   SubAssemblyKey,
   VehicleMaterialSet,
@@ -13,6 +14,7 @@ export interface BuilderContext {
   trimIndex: number;
   parts: Record<SubAssemblyKey, THREE.Group>;
   wheelNodes: WheelNode[];
+  microNodes?: ExplodedMicroNode[];
 }
 
 export interface LoftStation {

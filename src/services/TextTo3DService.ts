@@ -7,10 +7,12 @@ export interface SketchfabModelCard {
   uid: string;
   name: string;
   author: string;
+  username: string;
   thumbnailUrl: string;
   faceCount: number;
   license: string;
   viewerUrl: string;
+  tags?: string[];
 }
 
 export function loadTextTo3DConfig(): TextTo3DConfig {
@@ -232,6 +234,64 @@ export async function generateGlbViaApi(
   }
 }
 
+interface SketchfabRawModelItem {
+  uid: string;
+  name: string;
+  faceCount?: number;
+  viewerUrl?: string;
+  user?: { displayName?: string; username?: string };
+  license?: { label?: string };
+  thumbnails?: { images?: Array<{ url: string; width: number }> };
+  tags?: Array<{ name?: string; slug?: string }>;
+  categories?: Array<{ name?: string; slug?: string }>;
+}
+
+function mapSketchfabItem(item: SketchfabRawModelItem, fallbackUsername = ''): SketchfabModelCard {
+  const imgs = item.thumbnails?.images || [];
+  const bestThumb =
+    imgs.find((im) => im.width >= 300 && im.width <= 720)?.url ||
+    imgs[0]?.url ||
+    '';
+  const username = item.user?.username || fallbackUsername;
+  const tagList = [
+    ...(item.tags || []).map((t) => (t.name || t.slug || '').toLowerCase()),
+    ...(item.categories || []).map((c) => (c.name || c.slug || '').toLowerCase()),
+  ].filter(Boolean);
+
+  return {
+    uid: item.uid,
+    name: item.name,
+    author: item.user?.displayName || username || 'Sketchfab Artist',
+    username: username || item.user?.displayName || 'sketchfab',
+    thumbnailUrl: bestThumb,
+    faceCount: item.faceCount || 0,
+    license: item.license?.label || 'CC Attribution',
+    viewerUrl: item.viewerUrl || `https://sketchfab.com/3d-models/${item.uid}`,
+    tags: tagList,
+  };
+}
+
+/**
+ * Extracts a clean Sketchfab creator username slug from any profile URL or username input:
+ * - `https://sketchfab.com/ddiaz-design/models` -> `ddiaz-design`
+ * - `https://sketchfab.com/ddiaz-design` -> `ddiaz-design`
+ * - `sketchfab.com/ddiaz-design/` -> `ddiaz-design`
+ * - `@ddiaz-design` or `ddiaz-design` -> `ddiaz-design`
+ */
+export function parseSketchfabCreatorInput(rawInput: string): string {
+  const trimmed = rawInput.trim();
+  if (!trimmed) return '';
+  const urlMatch = trimmed.match(/(?:https?:\/\/)?(?:www\.)?sketchfab\.com\/([^/?#]+)/i);
+  if (urlMatch && urlMatch[1]) {
+    try {
+      return decodeURIComponent(urlMatch[1]).replace(/^@+/, '').trim();
+    } catch {
+      return urlMatch[1].replace(/^@+/, '').trim();
+    }
+  }
+  return trimmed.replace(/^@+/, '').replace(/\/.*$/, '').trim();
+}
+
 /**
  * Searches downloadable 3D models via Sketchfab Data API v3 (public endpoint, no token required for search).
  */
@@ -241,34 +301,121 @@ export async function searchSketchfabModels(query: string): Promise<SketchfabMod
   const url = `https://api.sketchfab.com/v3/search?type=models&downloadable=true&q=${encodeURIComponent(q)}&count=12`;
   const res = await fetch(url);
   if (!res.ok) throw new Error(`Sketchfab search HTTP ${res.status}`);
-  const data = (await res.json()) as {
-    results?: Array<{
-      uid: string;
-      name: string;
-      faceCount?: number;
-      viewerUrl?: string;
-      user?: { displayName?: string; username?: string };
-      license?: { label?: string };
-      thumbnails?: { images?: Array<{ url: string; width: number }> };
-    }>;
-  };
+  const data = (await res.json()) as { results?: SketchfabRawModelItem[] };
+  return (data.results || []).map((item) => mapSketchfabItem(item));
+}
 
-  return (data.results || []).map((item) => {
-    const imgs = item.thumbnails?.images || [];
-    const bestThumb =
-      imgs.find((im) => im.width >= 300 && im.width <= 720)?.url ||
-      imgs[0]?.url ||
-      '';
-    return {
-      uid: item.uid,
-      name: item.name,
-      author: item.user?.displayName || item.user?.username || 'Sketchfab Artist',
-      thumbnailUrl: bestThumb,
-      faceCount: item.faceCount || 0,
-      license: item.license?.label || 'CC / Free',
-      viewerUrl: item.viewerUrl || `https://sketchfab.com/3d-models/${item.uid}`,
-    };
+/**
+ * Fetches one page (24 items) of downloadable models published by a specific Sketchfab creator.
+ */
+export async function fetchSketchfabCreatorModels(
+  usernameInput: string,
+  nextUrl?: string | null,
+  corsProxyUrl?: string,
+  sketchfabToken?: string,
+  signal?: AbortSignal
+): Promise<{ cards: SketchfabModelCard[]; nextUrl: string | null; username: string }> {
+  const cleanUser = parseSketchfabCreatorInput(usernameInput);
+  if (!cleanUser && !nextUrl) {
+    return { cards: [], nextUrl: null, username: '' };
+  }
+  const rawEndpoint =
+    nextUrl ||
+    `https://api.sketchfab.com/v3/models?user=${encodeURIComponent(cleanUser)}&downloadable=true&count=24`;
+  const endpoint = applyCorsProxy(rawEndpoint, corsProxyUrl);
+  const headers: Record<string, string> = {};
+  const token = (sketchfabToken || '').trim();
+  if (token) {
+    headers.Authorization = `Token ${token}`;
+  }
+  const res = await fetch(endpoint, { headers, signal });
+  if (!res.ok) {
+    throw new Error(`Sketchfab creator fetch failed (HTTP ${res.status}). Check username "@${cleanUser}".`);
+  }
+  const data = (await res.json()) as {
+    results?: SketchfabRawModelItem[];
+    next?: string | null;
+  };
+  return {
+    username: cleanUser,
+    cards: (data.results || []).map((item) => mapSketchfabItem(item, cleanUser)),
+    nextUrl: data.next || null,
+  };
+}
+
+export interface CreatorLibraryProgress {
+  page: number;
+  totalLoaded: number;
+  cards: SketchfabModelCard[];
+}
+
+/**
+ * Full-library cursor paginator: follows every `data.next` cursor URL until `null`
+ * so the creator's entire downloadable portfolio is loaded into the grid.
+ */
+export async function fetchCreatorFullLibrary(
+  rawInput: string,
+  opts?: {
+    sketchfabToken?: string;
+    corsProxyUrl?: string;
+    signal?: AbortSignal;
+    onProgress?: (progress: CreatorLibraryProgress) => void;
+  }
+): Promise<{ username: string; cards: SketchfabModelCard[] }> {
+  const username = parseSketchfabCreatorInput(rawInput);
+  if (!username) {
+    throw new Error('Paste a Sketchfab profile URL (e.g. https://sketchfab.com/ddiaz-design/models) or username.');
+  }
+
+  const seen = new Set<string>();
+  const all: SketchfabModelCard[] = [];
+  let cursor: string | null = null;
+  let page = 0;
+
+  while (true) {
+    if (opts?.signal?.aborted) break;
+    page += 1;
+
+    const { cards, nextUrl } = await fetchSketchfabCreatorModels(
+      username,
+      page === 1 ? null : cursor,
+      opts?.corsProxyUrl,
+      opts?.sketchfabToken,
+      opts?.signal
+    );
+
+    for (const c of cards) {
+      if (!seen.has(c.uid)) {
+        seen.add(c.uid);
+        all.push(c);
+      }
+    }
+
+    opts?.onProgress?.({
+      page,
+      totalLoaded: all.length,
+      cards: [...all],
+    });
+
+    if (!nextUrl || opts?.signal?.aborted) break;
+    cursor = nextUrl;
+    await sleep(180);
+  }
+
+  return { username, cards: all };
+}
+
+/** Backward-compatible alias */
+export async function fetchAllSketchfabCreatorModels(
+  username: string,
+  onPage?: (cardsSoFar: SketchfabModelCard[], pageNum: number) => void,
+  corsProxyUrl?: string
+): Promise<SketchfabModelCard[]> {
+  const res = await fetchCreatorFullLibrary(username, {
+    corsProxyUrl,
+    onProgress: ({ cards, page }) => onPage?.(cards, page),
   });
+  return res.cards;
 }
 
 /**
@@ -300,7 +447,7 @@ export async function downloadSketchfabGlb(
   };
   const glbUrl = json.glb?.url;
   if (!glbUrl) {
-    throw new Error('This Sketchfab model does not provide a direct .glb download.');
+    throw new Error('NO_GLB_FORMAT: This Sketchfab model does not provide a direct .glb download.');
   }
 
   const binRes = await fetch(applyCorsProxy(glbUrl, corsProxyUrl));

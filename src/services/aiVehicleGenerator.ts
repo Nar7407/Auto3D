@@ -1,3 +1,4 @@
+import { getBrandFallbackPaints, normalizeOfficialPaint } from '../data/oemPaintLibrary';
 import { ARCHETYPE_DEFAULT_DIMS } from '../data/vehicleCatalog';
 import { resolveVisualDNA } from '../data/visualDnaResolver';
 import type {
@@ -6,7 +7,8 @@ import type {
   BodyArchetype,
   EngineType,
   GrilleStyle,
-  PaintOption,
+  OfficialPaintOption,
+  PaintFinish,
   SubVariant,
   TrimOption,
   VehicleCategory,
@@ -241,29 +243,7 @@ export function classifyVehicleOffline(queryRaw: string): VehicleSpec {
     engineDesc = isElectric ? 'Dual-Motor 100 kWh EV' : isMuscle ? '5.0L Supercharged V8' : '3.0L Twin-Turbo I6';
   }
 
-  const palettePool: PaintOption[][] = [
-    [
-      { name: 'Cobalt Metallic', hex: '#1d4ed8', metalness: 0.78, roughness: 0.18 },
-      { name: 'Obsidian Carbon', hex: '#18181b', metalness: 0.72, roughness: 0.22 },
-      { name: 'Glacier White', hex: '#f1f5f9', metalness: 0.55, roughness: 0.18 },
-      { name: 'Crimson Corsa', hex: '#dc2626', metalness: 0.75, roughness: 0.19 },
-      { name: 'Titanium Silver', hex: '#94a3b8', metalness: 0.84, roughness: 0.17 },
-    ],
-    [
-      { name: 'Solaris Orange', hex: '#ea580c', metalness: 0.78, roughness: 0.18 },
-      { name: 'Emerald Racing', hex: '#047857', metalness: 0.76, roughness: 0.20 },
-      { name: 'Slate Graphite', hex: '#475569', metalness: 0.78, roughness: 0.21 },
-      { name: 'Modena Yellow', hex: '#eab308', metalness: 0.70, roughness: 0.19 },
-      { name: 'Pearl Frost', hex: '#f8fafc', metalness: 0.52, roughness: 0.18 },
-    ],
-    [
-      { name: 'Rosso Scuderia', hex: '#dc2626', metalness: 0.76, roughness: 0.18 },
-      { name: 'Sapphire Blue', hex: '#0284c7', metalness: 0.78, roughness: 0.18 },
-      { name: 'Matte Gunmetal', hex: '#334155', metalness: 0.60, roughness: 0.36 },
-      { name: 'Champagne Gold', hex: '#d4af37', metalness: 0.85, roughness: 0.18 },
-      { name: 'Midnight Black', hex: '#111827', metalness: 0.74, roughness: 0.20 },
-    ],
-  ];
+  // Official brand-aware OEM factory paint palette resolved below once make is parsed
 
   const basePrice = isMoto
     ? subVariant === 'superbike'
@@ -327,7 +307,7 @@ export function classifyVehicleOffline(queryRaw: string): VehicleSpec {
       topSpeedMph: top,
       weightLbs: weight,
     },
-    paints: palettePool[h % palettePool.length],
+    paints: getBrandFallbackPaints(q, make),
     trims,
   };
 }
@@ -396,18 +376,27 @@ function normalizeAIVehicle(raw: Record<string, unknown>, query: string): Vehicl
     return Number.isFinite(n) ? Math.min(max, Math.max(min, n)) : def;
   };
 
+  const resolvedMake = String(raw.make || fallback.make).slice(0, 22);
   const rawPaints = Array.isArray(raw.paints) ? raw.paints : [];
-  const paints: PaintOption[] = rawPaints
-    .slice(0, 5)
-    .map((item) => {
+  const paints: OfficialPaintOption[] = rawPaints
+    .slice(0, 6)
+    .map((item, idx) => {
       const p = item as Record<string, unknown>;
-      const hex = typeof p.hex === 'string' && /^#[0-9a-f]{6}$/i.test(p.hex) ? p.hex : '#3b82f6';
-      return {
-        name: String(p.name || 'Factory Finish').slice(0, 28),
-        hex,
-        metalness: 0.76,
-        roughness: 0.19,
-      };
+      return normalizeOfficialPaint(
+        {
+          name: typeof p.name === 'string' ? p.name.slice(0, 38) : undefined,
+          paintCode: typeof p.paintCode === 'string' ? p.paintCode.slice(0, 14) : undefined,
+          manufacturer:
+            typeof p.manufacturer === 'string' ? p.manufacturer.slice(0, 24) : resolvedMake,
+          hex: typeof p.hex === 'string' ? p.hex : undefined,
+          clearcoatHex: typeof p.clearcoatHex === 'string' ? p.clearcoatHex : undefined,
+          finish: typeof p.finish === 'string' ? (p.finish as PaintFinish) : undefined,
+          isSignatureLaunchColor:
+            typeof p.isSignatureLaunchColor === 'boolean' ? p.isSignatureLaunchColor : idx === 0,
+        },
+        resolvedMake,
+        idx
+      );
     });
   while (paints.length < 5) {
     paints.push(fallback.paints[paints.length % fallback.paints.length]);
@@ -613,7 +602,7 @@ const AI_PROMPT = (query: string) => `Return ONLY a valid JSON object (no markdo
   },
   "dims": { "length": meters, "width": meters, "height": meters, "wheelbase": meters, "groundClearance": meters, "wheelRadius": meters, "wheelWidth": meters },
   "specs": { "hp": number, "zeroToSixty": seconds, "topSpeedMph": number, "weightLbs": number },
-  "paints": [ { "name": "Color Name", "hex": "#RRGGBB" } ] (exactly 5 factory paints),
+  "paints": [ { "name": "Official OEM Paint Name (e.g. Bayside Blue)", "paintCode": "Factory Paint Code (e.g. TV2)", "manufacturer": "Brand Name", "hex": "#RRGGBB", "clearcoatHex": "#RRGGBB (optional for pearl/metallic flake)", "finish": "Gloss"|"Metallic"|"Pearl"|"Matte / Satin"|"Exposed Carbon", "isSignatureLaunchColor": boolean } ] (5 to 6 genuine manufacturer-licensed OEM factory paints with authentic codes),
   "trims": [ { "name": "Trim", "price": usdNumber, "hpDelta": 0, "zeroDelta": 0, "weightDelta": 0 } ] (exactly 3 trims)
 }`;
 

@@ -63,6 +63,29 @@ export type DriveEnvironmentId =
 
 export type XRaySubsystem = 'engine' | 'battery' | 'frame' | 'suspension';
 
+export type XRayCutawayAxis = 'x' | 'z' | 'y';
+
+export type XRayVisualStyle = 'structural' | 'thermal';
+
+export type DriveCameraMode = 'chase' | 'hood' | 'orbit' | 'wheel';
+
+export type DriveModeId = 'comfort' | 'sport' | 'track';
+
+export type DriveWeatherId =
+  | 'golden_sunset'
+  | 'clear_noon'
+  | 'midnight'
+  | 'rainstorm'
+  | 'dense_fog';
+
+export type StudioRigId = 'obsidian' | 'daylight' | 'golden_hangar';
+
+export type ShowroomCameraPreset = 'front34' | 'side' | 'rear' | 'top' | 'wheel';
+
+export type WireframeSubMode = 'cad' | 'zebra' | 'aero';
+
+export type CurvatureVisualMode = 'zebra' | 'heatmap';
+
 export interface VehicleVisualDNA {
   noseSlope: 'flat-blunt' | 'wedge-sharp' | 'long-hood' | 'cab-over';
   cabinStyle:
@@ -142,12 +165,50 @@ export interface VehicleVisualDNA {
   };
 }
 
-export interface PaintOption {
+export type GlbVariantSource = 'builtin' | 'upload' | 'sketchfab' | 'ai';
+
+export interface CreatorCredit {
+  author: string;
+  username: string;
+  license: string;
+  viewerUrl: string;
+}
+
+export interface GlbVariant {
+  id: string;
+  label: string;
+  sourceType: GlbVariantSource;
+  modelUrl?: string;
+  blobKey?: string;
+  fileName?: string;
+  polyCount?: number;
+  fileSizeMb?: number;
+  addedAt: number;
+  creatorCredit?: CreatorCredit;
+}
+
+export type PaintFinish =
+  | 'Gloss'
+  | 'Metallic'
+  | 'Pearl'
+  | 'Matte / Satin'
+  | 'Exposed Carbon';
+
+export interface OfficialPaintOption {
   name: string;
+  paintCode: string;
+  manufacturer: string;
   hex: string;
+  clearcoatHex?: string;
+  finish: PaintFinish;
+  isSignatureLaunchColor?: boolean;
   metalness?: number;
   roughness?: number;
+  clearcoat?: number;
+  clearcoatRoughness?: number;
 }
+
+export type PaintOption = OfficialPaintOption;
 
 export interface TrimOption {
   name: string;
@@ -187,6 +248,8 @@ export interface VehicleSpec {
   roofRack: boolean;
   spareRearWheel: boolean;
   modelUrl?: string;
+  glbVariants?: GlbVariant[];
+  creatorCredit?: CreatorCredit;
   visualDNA: VehicleVisualDNA;
   dims: VehicleDimensions;
   specs: {
@@ -195,7 +258,7 @@ export interface VehicleSpec {
     topSpeedMph: number;
     weightLbs: number;
   };
-  paints: PaintOption[];
+  paints: OfficialPaintOption[];
   trims: TrimOption[];
 }
 
@@ -247,14 +310,32 @@ export interface PartInspectionInfo {
   subsystem: string;
   material: string;
   weightKg: number;
+  operatingSpec: string;
+  notes: string;
+}
+
+export interface ExplodedMicroNode {
+  id: string;
+  tier: 1 | 2 | 3;
+  object: THREE.Object3D;
+  parentPartKey: SubAssemblyKey;
+  restPos: [number, number, number];
+  explodeOffset: [number, number, number];
+  title: string;
+  parentSystem: string;
+  material: string;
+  weightKg: number;
+  operatingSpec: string;
   notes: string;
 }
 
 export interface MeshTelemetry {
   triangles: number;
   vertices: number;
+  materialCount: number;
   subAssemblies: number;
   dragCd: number;
+  downforce250Kg: number;
   frontalAreaM2: number;
   isGlb: boolean;
 }
@@ -295,17 +376,23 @@ export interface BuiltVehicle {
   parts: Record<SubAssemblyKey, THREE.Group>;
   subDefs: SubAssemblyDef[];
   partInfos: Record<SubAssemblyKey, PartInspectionInfo>;
+  microNodes: ExplodedMicroNode[];
+  glbWheelShellMeshes?: THREE.Mesh[];
   meshTelemetry: MeshTelemetry;
   wheelNodes: WheelNode[];
   paintMaterials: Array<THREE.MeshStandardMaterial | THREE.MeshPhysicalMaterial>;
   mats: VehicleMaterialSet;
   wireLines: THREE.LineSegments[];
+  wireOverlayMeshes?: THREE.Mesh[];
+  normalLines?: THREE.LineSegments[];
   wireEdgesBuilt?: boolean;
+  normalLinesBuilt?: boolean;
   meshMeta: Array<{
     mesh: THREE.Mesh;
     partKey: SubAssemblyKey;
     origMat: THREE.Material | THREE.Material[];
     xrayRole: SubAssemblyDef['xrayRole'];
+    microId?: string;
   }>;
 }
 
@@ -320,7 +407,14 @@ export interface DriveControlsInput {
 export interface MinimapBlip {
   dx: number;
   dz: number;
-  kind: 'obstacle' | 'ramp';
+  kind: 'obstacle' | 'ramp' | 'traffic' | 'speedtrap' | 'driftzone';
+}
+
+export interface SpeedTrapFlash {
+  gateName: string;
+  speedKmh: number;
+  isRecord: boolean;
+  expiresAt: number;
 }
 
 export interface DriveTelemetry {
@@ -339,4 +433,25 @@ export interface DriveTelemetry {
   elapsedSeconds: number;
   distanceKm: number;
   nearbyBlips: MinimapBlip[];
+  lateralG: number;
+  longitudinalG: number;
+  driftAngleDeg: number;
+  tractionControlActive: boolean;
+  lapNumber: number;
+  currentLapSec: number;
+  bestLapSec: number | null;
+  onRaceCircuit: boolean;
+  inTunnel: boolean;
+  cameraMode: DriveCameraMode;
+  driveMode: DriveModeId;
+  weather: DriveWeatherId;
+  launchControlActive: boolean;
+  launchRpm: number;
+  speedTrapFlash: SpeedTrapFlash | null;
+  speedTrapRecordKmh: number;
+  driftScore: number;
+  activeDriftPoints: number;
+  inDriftZone: boolean;
+  propsKnocked: number;
+  downforceKg: number;
 }

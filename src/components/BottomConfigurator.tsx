@@ -1,266 +1,178 @@
 import React from 'react';
 import {
   Check,
-  ChevronDown,
   ChevronLeft,
   ChevronRight,
-  ChevronUp,
   Gauge,
-  RotateCw,
-  Share2,
+  Lightbulb,
+  Link2,
+  RotateCcw,
 } from 'lucide-react';
-import type { VehicleSpec } from '../types/vehicle';
+import type { ShowroomCameraPreset, StudioRigId } from '../types/vehicle';
 
 interface BottomConfiguratorProps {
-  vehicle: VehicleSpec;
-  paintIndex: number;
-  trimIndex: number;
-  compact: boolean;
-  turntable: boolean;
+  studioRig: StudioRigId;
+  cameraPreset: ShowroomCameraPreset;
+  showcaseLights: boolean;
   shareCopied: boolean;
-  onSelectPaint: (idx: number) => void;
-  onSelectTrim: (idx: number) => void;
-  onToggleCompact: () => void;
+  onChangeStudioRig: (rig: StudioRigId) => void;
+  onSelectCameraPreset: (preset: ShowroomCameraPreset) => void;
+  onToggleShowcaseLights: () => void;
   onPrevVehicle: () => void;
   onNextVehicle: () => void;
-  onToggleTurntable: () => void;
+  onResetCamera: () => void;
   onShare: () => void;
   onDriveIt: () => void;
 }
 
-function formatPrice(price: number): string {
-  if (price >= 1000000) return `$${(price / 1000000).toFixed(2)}M`;
-  return `$${Math.round(price).toLocaleString()}`;
-}
+const STUDIO_RIGS: Array<{ id: StudioRigId; label: string }> = [
+  { id: 'obsidian', label: 'Obsidian' },
+  { id: 'daylight', label: 'Daylight' },
+  { id: 'golden_hangar', label: 'Golden Hangar' },
+];
+
+const CAMERA_PRESETS: Array<{ id: ShowroomCameraPreset; label: string }> = [
+  { id: 'front34', label: 'Front 3/4' },
+  { id: 'side', label: 'Side' },
+  { id: 'rear', label: 'Rear' },
+  { id: 'top', label: 'Top' },
+  { id: 'wheel', label: 'Wheel' },
+];
 
 export const BottomConfigurator: React.FC<BottomConfiguratorProps> = ({
-  vehicle,
-  paintIndex,
-  trimIndex,
-  compact,
-  turntable,
+  studioRig,
+  cameraPreset,
+  showcaseLights,
   shareCopied,
-  onSelectPaint,
-  onSelectTrim,
-  onToggleCompact,
+  onChangeStudioRig,
+  onSelectCameraPreset,
+  onToggleShowcaseLights,
   onPrevVehicle,
   onNextVehicle,
-  onToggleTurntable,
+  onResetCamera,
   onShare,
   onDriveIt,
 }) => {
-  const activePaint = vehicle.paints[paintIndex] || vehicle.paints[0];
-
   return (
-    <div className="fixed bottom-0 left-0 right-0 z-30 pointer-events-none px-2.5 pb-2.5 sm:px-5 sm:pb-4">
-      <div className="max-w-[1180px] mx-auto flex flex-col items-center">
-        {/* Compact / Expand Specs & Trims Toggle Handle */}
+    <div className="fixed bottom-3.5 sm:bottom-4 left-3 sm:left-4 right-3 sm:right-4 z-30 pointer-events-none flex items-end justify-between gap-2 max-w-[1640px] mx-auto">
+      {/* Bottom-Left Corner: Prev/Next Vehicle + Reset Camera + Share */}
+      <div className="pointer-events-auto flex items-center gap-1.5 shrink-0">
+        <div className="flex items-center p-1 rounded-xl bg-[#0d1119]/90 backdrop-blur-md border border-white/12 shadow-xl">
+          <button
+            type="button"
+            onClick={onPrevVehicle}
+            title="Previous Vehicle"
+            aria-label="Previous Vehicle"
+            className="w-8 h-8 rounded-lg hover:bg-white/10 flex items-center justify-center text-slate-200 hover:text-white transition-colors cursor-pointer"
+          >
+            <ChevronLeft className="w-4 h-4" />
+          </button>
+          <button
+            type="button"
+            onClick={onNextVehicle}
+            title="Next Vehicle"
+            aria-label="Next Vehicle"
+            className="w-8 h-8 rounded-lg hover:bg-white/10 flex items-center justify-center text-slate-200 hover:text-white transition-colors cursor-pointer"
+          >
+            <ChevronRight className="w-4 h-4" />
+          </button>
+          <div className="w-px h-4 bg-white/12 mx-0.5" />
+          <button
+            type="button"
+            onClick={onResetCamera}
+            title="Reset Camera (Front 3/4)"
+            aria-label="Reset Camera"
+            className="w-8 h-8 rounded-lg hover:bg-white/10 flex items-center justify-center text-slate-200 hover:text-white transition-colors cursor-pointer"
+          >
+            <RotateCcw className="w-3.5 h-3.5" />
+          </button>
+          <button
+            type="button"
+            onClick={onShare}
+            title={shareCopied ? 'Link copied!' : 'Copy shareable link'}
+            aria-label="Share configuration"
+            className={`w-8 h-8 rounded-lg flex items-center justify-center transition-colors cursor-pointer ${
+              shareCopied
+                ? 'bg-emerald-500/20 text-emerald-300'
+                : 'hover:bg-white/10 text-slate-200 hover:text-white'
+            }`}
+          >
+            {shareCopied ? <Check className="w-3.5 h-3.5" /> : <Link2 className="w-3.5 h-3.5" />}
+          </button>
+        </div>
+      </div>
+
+      {/* Bottom-Center: Two Compact Floating Segmented Rows (Lighting Presets + Camera Angles & Lights) */}
+      <div className="pointer-events-auto hidden md:flex flex-col items-center gap-1.5 min-w-0">
+        {/* Row 1: Studio Lighting Presets */}
+        <div className="flex items-center p-1 rounded-xl bg-[#0d1119]/88 backdrop-blur-md border border-white/12 shadow-xl">
+          {STUDIO_RIGS.map((rig) => {
+            const active = rig.id === studioRig;
+            return (
+              <button
+                key={rig.id}
+                type="button"
+                onClick={() => onChangeStudioRig(rig.id)}
+                className={`px-2.5 h-7 rounded-lg text-[11px] font-medium whitespace-nowrap transition-colors cursor-pointer ${
+                  active
+                    ? 'bg-orange-500 text-slate-950 font-semibold'
+                    : 'text-slate-300 hover:text-white hover:bg-white/8'
+                }`}
+              >
+                {rig.label}
+              </button>
+            );
+          })}
+        </div>
+
+        {/* Row 2: Camera Angle Presets + Lights ON/OFF */}
+        <div className="flex items-center gap-1 p-1 rounded-xl bg-[#0d1119]/88 backdrop-blur-md border border-white/12 shadow-xl">
+          {CAMERA_PRESETS.map((cp) => {
+            const active = cp.id === cameraPreset;
+            return (
+              <button
+                key={cp.id}
+                type="button"
+                onClick={() => onSelectCameraPreset(cp.id)}
+                className={`px-2.5 h-7 rounded-lg text-[11px] font-medium whitespace-nowrap transition-colors cursor-pointer ${
+                  active
+                    ? 'bg-sky-500 text-slate-950 font-semibold'
+                    : 'text-slate-300 hover:text-white hover:bg-white/8'
+                }`}
+              >
+                {cp.label}
+              </button>
+            );
+          })}
+
+          <div className="w-px h-4 bg-white/12 mx-0.5" />
+
+          <button
+            type="button"
+            onClick={onToggleShowcaseLights}
+            title="Toggle Headlights & Taillights"
+            className={`px-2.5 h-7 rounded-lg text-[11px] font-semibold flex items-center gap-1 whitespace-nowrap transition-colors cursor-pointer ${
+              showcaseLights
+                ? 'bg-amber-400/22 text-amber-200 hover:bg-amber-400/32'
+                : 'text-slate-400 hover:text-white hover:bg-white/8'
+            }`}
+          >
+            <Lightbulb className="w-3.5 h-3.5 shrink-0" />
+            <span>{showcaseLights ? 'Lights ON' : 'Lights OFF'}</span>
+          </button>
+        </div>
+      </div>
+
+      {/* Bottom-Right Corner: Primary Orange Drive It CTA */}
+      <div className="pointer-events-auto shrink-0">
         <button
           type="button"
-          onClick={onToggleCompact}
-          className="pointer-events-auto mb-1.5 px-3 py-1 rounded-lg bg-[#0d1119]/92 border border-white/12 text-[11px] font-medium text-slate-300 hover:text-white flex items-center gap-1 cursor-pointer"
+          onClick={onDriveIt}
+          className="px-4 sm:px-5 h-10 rounded-xl bg-orange-500 hover:bg-orange-400 text-slate-950 font-display font-bold text-sm flex items-center gap-2 shadow-xl shadow-orange-500/30 transition-colors whitespace-nowrap cursor-pointer"
         >
-          {compact ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
-          <span>{compact ? 'Expand Specs / Trims' : 'Compact Dock'}</span>
+          <Gauge className="w-4 h-4 shrink-0" />
+          <span>Drive It</span>
         </button>
-
-        {/* Bottom Configurator Dock */}
-        <div className="pointer-events-auto w-full rounded-2xl bg-[#0d1119]/95 border border-white/12 px-3 py-2.5 sm:px-4 sm:py-3 shadow-2xl flex flex-col lg:flex-row lg:items-center gap-2.5 lg:gap-4">
-          {/* Compact Mode Bar (Default on Mobile: Paint Swatches + Prev/Next + Share + Drive It) */}
-          {compact ? (
-            <div className="flex items-center justify-between gap-2 w-full">
-              <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar py-0.5">
-                {vehicle.paints.map((p, idx) => {
-                  const active = idx === paintIndex;
-                  return (
-                    <button
-                      key={`${p.name}-${idx}`}
-                      type="button"
-                      onClick={() => onSelectPaint(idx)}
-                      title={p.name}
-                      aria-label={`Paint ${p.name}`}
-                      style={{ backgroundColor: p.hex }}
-                      className={`w-6 h-6 sm:w-7 sm:h-7 rounded-full border-2 shrink-0 transition-transform cursor-pointer ${
-                        active
-                          ? 'border-white scale-110 ring-2 ring-orange-500/70'
-                          : 'border-white/25 hover:scale-105'
-                      }`}
-                    />
-                  );
-                })}
-              </div>
-
-              <div className="flex items-center gap-1.5 shrink-0">
-                <button
-                  type="button"
-                  onClick={onPrevVehicle}
-                  title="Previous Vehicle"
-                  aria-label="Previous Vehicle"
-                  className="w-8 h-9 rounded-xl bg-white/[0.05] hover:bg-white/10 border border-white/10 flex items-center justify-center text-slate-200 cursor-pointer"
-                >
-                  <ChevronLeft className="w-4 h-4" />
-                </button>
-                <button
-                  type="button"
-                  onClick={onNextVehicle}
-                  title="Next Vehicle"
-                  aria-label="Next Vehicle"
-                  className="w-8 h-9 rounded-xl bg-white/[0.05] hover:bg-white/10 border border-white/10 flex items-center justify-center text-slate-200 cursor-pointer"
-                >
-                  <ChevronRight className="w-4 h-4" />
-                </button>
-                <button
-                  type="button"
-                  onClick={onShare}
-                  title="Copy shareable link"
-                  aria-label="Share configuration"
-                  className={`w-8 h-9 rounded-xl border flex items-center justify-center transition-colors cursor-pointer ${
-                    shareCopied
-                      ? 'bg-emerald-500/20 border-emerald-500/60 text-emerald-300'
-                      : 'bg-white/[0.05] hover:bg-white/10 border-white/10 text-slate-200'
-                  }`}
-                >
-                  {shareCopied ? <Check className="w-3.5 h-3.5" /> : <Share2 className="w-3.5 h-3.5" />}
-                </button>
-                <button
-                  type="button"
-                  onClick={onDriveIt}
-                  className="px-3.5 h-9 rounded-xl bg-orange-500 hover:bg-orange-400 text-slate-950 font-display font-bold text-xs sm:text-sm flex items-center gap-1.5 shadow-lg shadow-orange-500/30 transition-colors cursor-pointer shrink-0"
-                >
-                  <Gauge className="w-4 h-4" />
-                  <span>Drive It</span>
-                </button>
-              </div>
-            </div>
-          ) : (
-            <>
-              {/* Expanded Mode: Paint Swatches */}
-              <div className="shrink-0">
-                <div className="flex items-center justify-between gap-2 text-[11px] mb-1.5">
-                  <span className="uppercase tracking-wider text-slate-400">Factory Finish</span>
-                  <span className="font-medium text-slate-200 truncate max-w-[140px]">
-                    {activePaint?.name}
-                  </span>
-                </div>
-                <div className="flex items-center gap-2">
-                  {vehicle.paints.map((p, idx) => {
-                    const active = idx === paintIndex;
-                    return (
-                      <button
-                        key={`${p.name}-${idx}`}
-                        type="button"
-                        onClick={() => onSelectPaint(idx)}
-                        title={p.name}
-                        aria-label={`Paint ${p.name}`}
-                        style={{ backgroundColor: p.hex }}
-                        className={`w-7 h-7 sm:w-8 sm:h-8 rounded-full border-2 transition-transform cursor-pointer ${
-                          active
-                            ? 'border-white scale-110 ring-2 ring-orange-500/70'
-                            : 'border-white/25 hover:scale-105'
-                        }`}
-                      />
-                    );
-                  })}
-                </div>
-              </div>
-
-              <div className="hidden lg:block w-px h-11 bg-white/10 shrink-0" />
-
-              {/* Horizontally Scrollable Trim Selector Row (Zero Clipping) */}
-              <div className="flex-1 min-w-0">
-                <div className="flex items-center justify-between text-[11px] mb-1.5">
-                  <span className="uppercase tracking-wider text-slate-400">Trim &amp; Spec</span>
-                  <span className="font-mono-num text-slate-300">{vehicle.drivetrain}</span>
-                </div>
-                <div className="flex items-center flex-nowrap gap-2 overflow-x-auto no-scrollbar pb-0.5 w-full">
-                  {vehicle.trims.map((tr, idx) => {
-                    const active = idx === trimIndex;
-                    return (
-                      <button
-                        key={`${tr.name}-${idx}`}
-                        type="button"
-                        onClick={() => onSelectTrim(idx)}
-                        className={`px-3 py-1.5 rounded-xl border text-left transition-colors shrink-0 cursor-pointer ${
-                          active
-                            ? 'bg-orange-500/18 border-orange-500/70 text-white'
-                            : 'bg-white/[0.04] border-white/10 text-slate-300 hover:border-white/25'
-                        }`}
-                      >
-                        <div className="text-xs font-semibold leading-tight whitespace-nowrap">
-                          {tr.name}
-                        </div>
-                        <div className="font-mono-num text-[11px] text-slate-400 mt-0.5 whitespace-nowrap">
-                          {formatPrice(tr.price)}
-                        </div>
-                      </button>
-                    );
-                  })}
-                </div>
-              </div>
-
-              <div className="hidden lg:block w-px h-11 bg-white/10 shrink-0" />
-
-              {/* Navigation, Turntable, Share & Drive It CTA */}
-              <div className="flex items-center justify-between sm:justify-end gap-1.5 sm:gap-2 shrink-0">
-                <div className="flex items-center gap-1.5">
-                  <button
-                    type="button"
-                    onClick={onPrevVehicle}
-                    title="Previous Vehicle"
-                    aria-label="Previous Vehicle"
-                    className="w-9 h-10 rounded-xl bg-white/[0.05] hover:bg-white/10 border border-white/10 flex items-center justify-center text-slate-200 cursor-pointer"
-                  >
-                    <ChevronLeft className="w-4 h-4" />
-                  </button>
-                  <button
-                    type="button"
-                    onClick={onNextVehicle}
-                    title="Next Vehicle"
-                    aria-label="Next Vehicle"
-                    className="w-9 h-10 rounded-xl bg-white/[0.05] hover:bg-white/10 border border-white/10 flex items-center justify-center text-slate-200 cursor-pointer"
-                  >
-                    <ChevronRight className="w-4 h-4" />
-                  </button>
-                  <button
-                    type="button"
-                    onClick={onToggleTurntable}
-                    title="Toggle Turntable"
-                    aria-label="Toggle Turntable"
-                    className={`w-9 h-10 rounded-xl border flex items-center justify-center transition-colors cursor-pointer ${
-                      turntable
-                        ? 'bg-white/14 border-white/25 text-white'
-                        : 'bg-white/[0.04] border-white/10 text-slate-400 hover:text-white'
-                    }`}
-                  >
-                    <RotateCw className="w-4 h-4" />
-                  </button>
-                  <button
-                    type="button"
-                    onClick={onShare}
-                    title="Copy shareable link"
-                    className={`px-2.5 h-10 rounded-xl border text-xs font-medium flex items-center gap-1.5 transition-colors cursor-pointer ${
-                      shareCopied
-                        ? 'bg-emerald-500/20 border-emerald-500/60 text-emerald-300'
-                        : 'bg-white/[0.05] hover:bg-white/10 border-white/10 text-slate-200'
-                    }`}
-                  >
-                    {shareCopied ? <Check className="w-3.5 h-3.5" /> : <Share2 className="w-3.5 h-3.5" />}
-                    <span className="hidden sm:inline">{shareCopied ? 'Copied' : 'Share'}</span>
-                  </button>
-                </div>
-
-                <button
-                  type="button"
-                  onClick={onDriveIt}
-                  className="px-4 sm:px-5 h-10 rounded-xl bg-orange-500 hover:bg-orange-400 text-slate-950 font-display font-bold text-sm flex items-center gap-2 shadow-lg shadow-orange-500/30 transition-colors cursor-pointer shrink-0"
-                >
-                  <Gauge className="w-4 h-4" />
-                  <span>Drive It</span>
-                </button>
-              </div>
-            </>
-          )}
-        </div>
       </div>
     </div>
   );

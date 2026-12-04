@@ -11,14 +11,13 @@ import {
 } from 'lucide-react';
 import { PROVIDER_DEFAULTS } from '../services/aiVehicleGenerator';
 import {
+  addGlbVariant,
   clearAllGlbBlobs,
-  deleteGlbBlob,
+  clearVehicleGlbVariants,
   getGlbRecord,
   isValidGltfBlob,
   matchFilenameToVehicle,
-  saveGlbBlob,
   triggerBlobDownload,
-  type StoredGlbMeta,
 } from '../services/glbStorageService';
 import {
   loadSketchfabToken,
@@ -27,6 +26,7 @@ import {
 import type {
   AIProviderConfig,
   AIProviderType,
+  GlbVariant,
   TextTo3DConfig,
   TextTo3DProviderType,
   VehicleSpec,
@@ -40,7 +40,7 @@ interface AISettingsModalProps {
   config: AIProviderConfig;
   textTo3DConfig: TextTo3DConfig;
   catalog: VehicleSpec[];
-  storedGlbs: Record<string, StoredGlbMeta>;
+  variantsByVehicle: Record<string, GlbVariant[]>;
   onClose: () => void;
   onSave: (cfg: AIProviderConfig, meshCfg: TextTo3DConfig) => void;
   onGlbStoreUpdated: (msg: string) => void;
@@ -52,7 +52,7 @@ export const AISettingsModal: React.FC<AISettingsModalProps> = ({
   config,
   textTo3DConfig,
   catalog,
-  storedGlbs,
+  variantsByVehicle,
   onClose,
   onSave,
   onGlbStoreUpdated,
@@ -122,6 +122,7 @@ export const AISettingsModal: React.FC<AISettingsModalProps> = ({
     if (!files || files.length === 0) return;
     let matched = 0;
     let skipped = 0;
+    const perVehicleAdded: Record<string, number> = {};
     for (const f of Array.from(files)) {
       if (!/\.(glb|gltf)$/i.test(f.name) || !(await isValidGltfBlob(f))) {
         skipped++;
@@ -129,47 +130,70 @@ export const AISettingsModal: React.FC<AISettingsModalProps> = ({
       }
       const target = matchFilenameToVehicle(f.name, catalog);
       if (target) {
-        await saveGlbBlob(target.id, f, f.name);
+        const existingCount =
+          (variantsByVehicle[target.id]?.length || 0) + (perVehicleAdded[target.id] || 0);
+        await addGlbVariant(target.id, f, {
+          fileName: f.name,
+          sourceType: 'upload',
+          vehicle: target,
+          existingCount,
+        });
+        perVehicleAdded[target.id] = (perVehicleAdded[target.id] || 0) + 1;
         matched++;
       } else {
         skipped++;
       }
     }
-    const msg = `Batch upload complete: ${matched} matched & cached${skipped ? `, ${skipped} unmatched` : ''}.`;
+    const msg = `Batch upload complete: ${matched} .glb variant${matched === 1 ? '' : 's'} matched & cached${skipped ? `, ${skipped} unmatched` : ''}.`;
     setBatchStatus(msg);
     onGlbStoreUpdated(msg);
   };
 
-  const handleSingleSlotUpload = async (vehicleId: string, file: File) => {
-    if (!(await isValidGltfBlob(file))) {
-      setBatchStatus(`"${file.name}" is not a valid binary .glb/.gltf file.`);
+  const handleSlotFilesUpload = async (vehicle: VehicleSpec, files: FileList | null) => {
+    if (!files || files.length === 0) return;
+    let added = 0;
+    const baseCount = variantsByVehicle[vehicle.id]?.length || 0;
+    for (const file of Array.from(files)) {
+      if (!(await isValidGltfBlob(file))) continue;
+      await addGlbVariant(vehicle.id, file, {
+        fileName: file.name,
+        sourceType: 'upload',
+        vehicle,
+        existingCount: baseCount + added,
+      });
+      added++;
+    }
+    if (added === 0) {
+      setBatchStatus('Selected files were not valid binary .glb/.gltf models.');
       return;
     }
-    await saveGlbBlob(vehicleId, file, file.name);
-    const msg = `Attached ${file.name} to ${vehicleId}.`;
+    const msg = `Added ${added} .glb variant${added === 1 ? '' : 's'} to ${vehicle.name}.`;
     setBatchStatus(msg);
     onGlbStoreUpdated(msg);
   };
 
   const handleExportSlot = async (vehicleId: string) => {
-    const rec = await getGlbRecord(vehicleId);
+    const list = variantsByVehicle[vehicleId] || [];
+    const latest = list[list.length - 1];
+    if (!latest?.blobKey) return;
+    const rec = await getGlbRecord(latest.blobKey);
     if (rec?.blob) {
       triggerBlobDownload(rec.blob, `${vehicleId}.glb`);
     }
   };
 
   const handleDeleteSlot = async (vehicleId: string) => {
-    await deleteGlbBlob(vehicleId);
-    onGlbStoreUpdated(`Removed cached .glb for ${vehicleId}.`);
+    await clearVehicleGlbVariants(vehicleId);
+    onGlbStoreUpdated(`Removed all cached .glb variants for ${vehicleId}.`);
   };
 
   const handleClearAll = async () => {
     await clearAllGlbBlobs();
-    setBatchStatus('Cleared all cached .glb files from IndexedDB.');
-    onGlbStoreUpdated('Cleared all cached .glb files.');
+    setBatchStatus('Cleared all cached .glb variants from IndexedDB.');
+    onGlbStoreUpdated('Cleared all cached .glb variants.');
   };
 
-  const readyCount = catalog.filter((v) => Boolean(storedGlbs[v.id])).length;
+  const readyCount = catalog.filter((v) => (variantsByVehicle[v.id]?.length || 0) > 0).length;
   const filteredSlots = catalog.filter((v) => {
     const q = slotFilter.trim().toLowerCase();
     if (!q) return true;
@@ -419,7 +443,8 @@ export const AISettingsModal: React.FC<AISettingsModalProps> = ({
 
               <div className="max-h-64 overflow-y-auto divide-y divide-white/8 rounded-xl border border-white/10 bg-[#090c14]">
                 {filteredSlots.map((v) => {
-                  const meta = storedGlbs[v.id];
+                  const list = variantsByVehicle[v.id] || [];
+                  const totalMb = list.reduce((sum, item) => sum + (item.fileSizeMb || 0), 0);
                   return (
                     <div
                       key={v.id}
@@ -429,19 +454,34 @@ export const AISettingsModal: React.FC<AISettingsModalProps> = ({
                         <div className="text-xs font-medium text-white truncate">{v.name}</div>
                         <div className="font-mono-num text-[10px] text-slate-400 truncate">
                           /models/{v.id}.glb
-                          {meta ? ` · ${(meta.sizeBytes / (1024 * 1024)).toFixed(2)} MB` : ''}
+                          {list.length > 0
+                            ? ` · ${list.map((item) => item.label).join(', ')} (${totalMb.toFixed(2)} MB)`
+                            : ''}
                         </div>
                       </div>
                       <div className="flex items-center gap-1.5 shrink-0">
-                        {meta ? (
+                        {list.length > 0 ? (
                           <>
                             <span className="px-2 py-0.5 rounded bg-emerald-500/15 border border-emerald-500/40 text-[10px] font-semibold text-emerald-300 flex items-center gap-1">
                               <CheckCircle2 className="w-3 h-3" />
-                              GLB Ready
+                              {list.length > 1 ? `${list.length} GLBs Ready` : 'GLB Ready'}
                             </span>
+                            <label className="px-2 h-7 rounded-lg bg-sky-500/15 hover:bg-sky-500/25 border border-sky-400/35 text-[11px] font-medium text-sky-200 flex items-center cursor-pointer">
+                              + Add
+                              <input
+                                type="file"
+                                accept=".glb,.gltf"
+                                multiple
+                                className="hidden"
+                                onChange={(e) => {
+                                  void handleSlotFilesUpload(v, e.target.files);
+                                  e.target.value = '';
+                                }}
+                              />
+                            </label>
                             <button
                               type="button"
-                              title={`Export ${v.id}.glb`}
+                              title={`Export latest ${v.id}.glb`}
                               onClick={() => void handleExportSlot(v.id)}
                               className="w-7 h-7 rounded-lg bg-white/[0.06] hover:bg-white/12 flex items-center justify-center text-slate-300 cursor-pointer"
                             >
@@ -449,7 +489,7 @@ export const AISettingsModal: React.FC<AISettingsModalProps> = ({
                             </button>
                             <button
                               type="button"
-                              title="Remove cached .glb"
+                              title="Remove all cached .glb variants"
                               onClick={() => void handleDeleteSlot(v.id)}
                               className="w-7 h-7 rounded-lg bg-white/[0.06] hover:bg-red-500/20 flex items-center justify-center text-slate-400 hover:text-red-300 cursor-pointer"
                             >
@@ -466,10 +506,11 @@ export const AISettingsModal: React.FC<AISettingsModalProps> = ({
                               <input
                                 type="file"
                                 accept=".glb,.gltf"
+                                multiple
                                 className="hidden"
                                 onChange={(e) => {
-                                  const f = e.target.files?.[0];
-                                  if (f) void handleSingleSlotUpload(v.id, f);
+                                  void handleSlotFilesUpload(v, e.target.files);
+                                  e.target.value = '';
                                 }}
                               />
                             </label>

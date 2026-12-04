@@ -3,6 +3,7 @@ import type {
   EffectiveSpecs,
   EngineType,
   GrilleStyle,
+  OfficialPaintOption,
   PaintOption,
   SubVariant,
   TrimOption,
@@ -11,6 +12,7 @@ import type {
   VehicleSpec,
   VehicleVisualDNA,
 } from '../types/vehicle';
+import { normalizeOfficialPaint, OEM_VEHICLE_PAINTS } from './oemPaintLibrary';
 import { resolveVisualDNA } from './visualDnaResolver';
 
 export const ARCHETYPE_DEFAULT_DIMS: Record<SubVariant, VehicleDimensions> = {
@@ -35,7 +37,14 @@ export const ARCHETYPE_DEFAULT_DIMS: Record<SubVariant, VehicleDimensions> = {
   retro: { length: 2.16, width: 0.82, height: 1.12, wheelbase: 1.42, groundClearance: 0.17, wheelRadius: 0.33, wheelWidth: 0.15 },
 };
 
-function p(list: Array<[string, string, number?, number?]>): PaintOption[] {
+interface LegacyPaintSeed {
+  name: string;
+  hex: string;
+  metalness?: number;
+  roughness?: number;
+}
+
+function p(list: Array<[string, string, number?, number?]>): LegacyPaintSeed[] {
   return list.map(([name, hex, metalness = 0.76, roughness = 0.19]) => ({
     name,
     hex,
@@ -81,7 +90,7 @@ interface SeedArgs {
   zero: number;
   top: number;
   weight: number;
-  paints: PaintOption[];
+  paints: Array<LegacyPaintSeed | PaintOption>;
   trims: TrimOption[];
 }
 
@@ -105,6 +114,11 @@ function v(a: SeedArgs): VehicleSpec {
       spareRearWheel,
     });
 
+  const modelUrl = a.modelUrl ?? `/models/${a.id}.glb`;
+  const officialPaints: OfficialPaintOption[] =
+    OEM_VEHICLE_PAINTS[a.id] ??
+    a.paints.map((raw, idx) => normalizeOfficialPaint(raw, a.make, idx));
+
   return {
     id: a.id,
     name: a.name,
@@ -123,7 +137,16 @@ function v(a: SeedArgs): VehicleSpec {
     aeroWing,
     roofRack: a.roofRack ?? false,
     spareRearWheel,
-    modelUrl: a.modelUrl ?? `/models/${a.id}.glb`,
+    modelUrl,
+    glbVariants: [
+      {
+        id: 'builtin-default',
+        label: 'Stock Factory',
+        sourceType: 'builtin',
+        modelUrl,
+        addedAt: 0,
+      },
+    ],
     visualDNA,
     dims: { ...base, ...(a.dims ?? {}) },
     specs: {
@@ -132,7 +155,7 @@ function v(a: SeedArgs): VehicleSpec {
       topSpeedMph: a.top,
       weightLbs: a.weight,
     },
-    paints: a.paints,
+    paints: officialPaints,
     trims: a.trims,
   };
 }

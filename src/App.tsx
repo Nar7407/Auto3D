@@ -2,10 +2,12 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { AISettingsModal, type SettingsTab } from './components/AISettingsModal';
 import { BottomConfigurator } from './components/BottomConfigurator';
 import { DriveHud } from './components/DriveHud';
+import { GarageDrawer } from './components/GarageDrawer';
 import { GlbAcquisitionModal } from './components/GlbAcquisitionModal';
 import { InspectionOverlays } from './components/InspectionOverlays';
 import { TopHeader } from './components/TopHeader';
 import { VehicleHud } from './components/VehicleHud';
+import { normalizeOfficialPaint } from './data/oemPaintLibrary';
 import { VEHICLE_CATALOG } from './data/vehicleCatalog';
 import { DRIVE_ENVIRONMENT_PRESETS } from './engine/physics/DriveSimulator';
 import { ShowroomScene, type VehicleLoadedInfo } from './engine/ShowroomScene';
@@ -16,26 +18,42 @@ import {
   saveAIConfig,
 } from './services/aiVehicleGenerator';
 import {
+  addGlbVariant,
+  deleteGlbVariant,
   isValidGltfBlob,
-  listStoredGlbMetas,
-  saveGlbBlob,
-  type StoredGlbMeta,
+  listGlbVariantsByVehicle,
+  renameGlbVariant,
 } from './services/glbStorageService';
 import { loadTextTo3DConfig, saveTextTo3DConfig } from './services/TextTo3DService';
 import type {
   AIProviderConfig,
+  CurvatureVisualMode,
+  DriveCameraMode,
   DriveControlsInput,
   DriveEnvironmentId,
+  DriveModeId,
   DriveTelemetry,
+  DriveWeatherId,
+  ExplodedMicroNode,
+  GlbVariant,
+  ShowroomCameraPreset,
+  StudioRigId,
   SubAssemblyKey,
   TextTo3DConfig,
   VehicleCategory,
   VehicleSpec,
   ViewMode,
+  WireframeSubMode,
+  XRayCutawayAxis,
   XRaySubsystem,
+  XRayVisualStyle,
 } from './types/vehicle';
 
 const CUSTOM_VEHICLES_KEY = 'atelier_motor_custom_vehicles_v1';
+const SHINE_MODE_KEY = 'atelier_motor_shine_mode_v1';
+
+const CAMERA_CYCLE_ORDER: DriveCameraMode[] = ['chase', 'hood', 'orbit', 'wheel'];
+const DRIVE_MODE_CYCLE_ORDER: DriveModeId[] = ['comfort', 'sport', 'track'];
 
 const INITIAL_TELEMETRY: DriveTelemetry = {
   speedKmh: 0,
@@ -53,6 +71,27 @@ const INITIAL_TELEMETRY: DriveTelemetry = {
   elapsedSeconds: 0,
   distanceKm: 0,
   nearbyBlips: [],
+  lateralG: 0,
+  longitudinalG: 0,
+  driftAngleDeg: 0,
+  tractionControlActive: true,
+  lapNumber: 1,
+  currentLapSec: 0,
+  bestLapSec: null,
+  onRaceCircuit: true,
+  inTunnel: false,
+  cameraMode: 'chase',
+  driveMode: 'sport',
+  weather: 'clear_noon',
+  launchControlActive: false,
+  launchRpm: 0,
+  speedTrapFlash: null,
+  speedTrapRecordKmh: 0,
+  driftScore: 0,
+  activeDriftPoints: 0,
+  inDriftZone: false,
+  propsKnocked: 0,
+  downforceKg: 0,
 };
 
 function loadPersistedCustomVehicles(): VehicleSpec[] {
@@ -61,7 +100,14 @@ function loadPersistedCustomVehicles(): VehicleSpec[] {
     if (!raw) return [];
     const parsed = JSON.parse(raw);
     if (!Array.isArray(parsed)) return [];
-    return parsed.filter((v): v is VehicleSpec => Boolean(v && typeof v.id === 'string' && v.dims && v.visualDNA));
+    return parsed
+      .filter((v): v is VehicleSpec => Boolean(v && typeof v.id === 'string' && v.dims && v.visualDNA))
+      .map((v) => ({
+        ...v,
+        paints: Array.isArray(v.paints)
+          ? v.paints.map((p, idx) => normalizeOfficialPaint(p, v.make || 'OEM', idx))
+          : [],
+      }));
   } catch {
     return [];
   }
@@ -163,35 +209,64 @@ export default function App() {
   const [trimIndex, setTrimIndex] = useState<number>(initial.current.trimIndex);
   const [activeCategory, setActiveCategory] = useState<VehicleCategory>('all');
   const [viewMode, setViewMode] = useState<ViewMode>('showcase');
+
+  // Studio Showcase, Surface Diagnostics & Zoom-Driven 3-Tier Teardown State
+  const [studioRig, setStudioRig] = useState<StudioRigId>('obsidian');
+  const [cameraPreset, setCameraPreset] = useState<ShowroomCameraPreset>('front34');
+  const [cameraPresetSignal, setCameraPresetSignal] = useState<number>(0);
+  const [showcaseLights, setShowcaseLights] = useState<boolean>(false);
+  const [shineMode, setShineMode] = useState<boolean>(() => {
+    try {
+      const saved = localStorage.getItem(SHINE_MODE_KEY);
+      if (saved === '0' || saved === 'false') return false;
+      if (saved === '1' || saved === 'true') return true;
+    } catch {
+      // ignore storage errors
+    }
+    return true;
+  });
+  const [wireframeSubMode, setWireframeSubMode] = useState<WireframeSubMode>('cad');
+  const [curvatureMode, setCurvatureMode] = useState<CurvatureVisualMode>('zebra');
+  const [showNormals, setShowNormals] = useState<boolean>(false);
   const [exploded, setExploded] = useState<boolean>(false);
-  const [explodeAmount, setExplodeAmount] = useState<number>(0.8);
+  const [explodeAmount, setExplodeAmount] = useState<number>(0.78);
+  const [explodeAutoPlay, setExplodeAutoPlay] = useState<boolean>(false);
+  const [explodeZoomLink, setExplodeZoomLink] = useState<boolean>(true);
+  const [explodeZoomTier, setExplodeZoomTier] = useState<0 | 1 | 2 | 3>(0);
+  const [focusedMicroNode, setFocusedMicroNode] = useState<ExplodedMicroNode | null>(null);
+  const [showDimensions, setShowDimensions] = useState<boolean>(true);
   const [selectedPartKey, setSelectedPartKey] = useState<SubAssemblyKey | null>(null);
   const [isolatePartKey, setIsolatePartKey] = useState<SubAssemblyKey | null>(null);
-  const [windTunnel, setWindTunnel] = useState<boolean>(true);
+  const [windTunnel, setWindTunnel] = useState<boolean>(false);
   const [xrayFilters, setXrayFilters] = useState<Record<XRaySubsystem, boolean>>({
     engine: true,
     battery: true,
     frame: true,
     suspension: true,
   });
-  const [turntable, setTurntable] = useState<boolean>(true);
-  const [dockCompact, setDockCompact] = useState<boolean>(() =>
-    typeof window !== 'undefined' ? window.innerWidth < 768 : false
-  );
+  const [xrayCutaway, setXrayCutaway] = useState<number>(0);
+  const [xrayAxis, setXrayAxis] = useState<XRayCutawayAxis>('x');
+  const [xrayStyle, setXrayStyle] = useState<XRayVisualStyle>('structural');
+  const [turntable] = useState<boolean>(true);
+  const [drawerOpen, setDrawerOpen] = useState<boolean>(false);
 
-  // Driving Mode State (Default: Race Circuit)
+  // Driving Mode State
   const [driving, setDriving] = useState<boolean>(false);
   const [driveEnvironment, setDriveEnvironment] = useState<DriveEnvironmentId>('race_circuit');
+  const [driveMode, setDriveMode] = useState<DriveModeId>('sport');
+  const [driveWeather, setDriveWeather] = useState<DriveWeatherId>('clear_noon');
   const [useKmh, setUseKmh] = useState<boolean>(true);
-  const [hoodCam, setHoodCam] = useState<boolean>(false);
+  const [driveCameraMode, setDriveCameraMode] = useState<DriveCameraMode>('chase');
+  const [tractionControl, setTractionControl] = useState<boolean>(true);
   const [audioEnabled, setAudioEnabled] = useState<boolean>(true);
   const [resetSignal, setResetSignal] = useState<number>(0);
   const [telemetry, setTelemetry] = useState<DriveTelemetry>(INITIAL_TELEMETRY);
 
-  // AI, 3D Mesh API & IndexedDB `.glb` State
+  // AI, 3D Mesh API & IndexedDB Multi-Variant `.glb` State
   const [aiConfig, setAiConfig] = useState<AIProviderConfig>(() => loadAIConfig());
   const [textTo3DConfig, setTextTo3DConfig] = useState<TextTo3DConfig>(() => loadTextTo3DConfig());
-  const [storedGlbs, setStoredGlbs] = useState<Record<string, StoredGlbMeta>>({});
+  const [variantsByVehicle, setVariantsByVehicle] = useState<Record<string, GlbVariant[]>>({});
+  const [activeVariantByVehicle, setActiveVariantByVehicle] = useState<Record<string, string>>({});
   const [glbVersion, setGlbVersion] = useState<number>(0);
   const [loadedInfo, setLoadedInfo] = useState<VehicleLoadedInfo | null>(null);
 
@@ -220,14 +295,41 @@ export default function App() {
     toastTimerRef.current = window.setTimeout(() => setToast(null), 3400);
   }, []);
 
-  const refreshStoredGlbs = useCallback(async () => {
-    const metas = await listStoredGlbMetas();
-    setStoredGlbs(metas);
+  const refreshVariants = useCallback(async () => {
+    const grouped = await listGlbVariantsByVehicle();
+    setVariantsByVehicle(grouped);
+    return grouped;
   }, []);
 
   useEffect(() => {
-    void refreshStoredGlbs();
-  }, [refreshStoredGlbs]);
+    void refreshVariants();
+  }, [refreshVariants]);
+
+  const activeVehicleVariants = variantsByVehicle[selectedVehicle.id] || [];
+  const activeVariantId =
+    activeVariantByVehicle[selectedVehicle.id] &&
+    activeVehicleVariants.some((v) => v.id === activeVariantByVehicle[selectedVehicle.id])
+      ? activeVariantByVehicle[selectedVehicle.id]
+      : activeVehicleVariants[0]?.id ?? null;
+  const activeVariantObj = activeVehicleVariants.find((v) => v.id === activeVariantId) || null;
+  const activeCreatorCredit = activeVariantObj?.creatorCredit || selectedVehicle.creatorCredit || null;
+
+  const handleToggleShineMode = useCallback(() => {
+    setShineMode((prev) => {
+      const next = !prev;
+      try {
+        localStorage.setItem(SHINE_MODE_KEY, next ? '1' : '0');
+      } catch {
+        // ignore
+      }
+      showToast(
+        next
+          ? 'Shine ON — High-Gloss Clearcoat & Cinematic Bloom'
+          : 'Unshine — Glare-Free Satin CAD & Track Mode'
+      );
+      return next;
+    });
+  }, [showToast]);
 
   // Sync vehicle, color & trim to URL hash
   useEffect(() => {
@@ -280,14 +382,34 @@ export default function App() {
         showToast('Vehicle position reset.');
       }
       if (k === 'c' && driving) {
-        setHoodCam((h) => !h);
+        setDriveCameraMode((prev) => {
+          const next = CAMERA_CYCLE_ORDER[(CAMERA_CYCLE_ORDER.indexOf(prev) + 1) % CAMERA_CYCLE_ORDER.length];
+          showToast(`Camera: ${next.toUpperCase()} CAM`);
+          return next;
+        });
       }
-      if (k === 'h' && !driving) {
-        setDockCompact((c) => !c);
+      if (k === 'm' && driving) {
+        setDriveMode((prev) => {
+          const next =
+            DRIVE_MODE_CYCLE_ORDER[
+              (DRIVE_MODE_CYCLE_ORDER.indexOf(prev) + 1) % DRIVE_MODE_CYCLE_ORDER.length
+            ];
+          showToast(`Driving Mode: ${next === 'track' ? 'TRACK / DRIFT' : next.toUpperCase()}`);
+          return next;
+        });
+      }
+      if (k === 't' && driving) {
+        setTractionControl((prev) => {
+          const next = !prev;
+          showToast(next ? 'Traction Control: ON' : 'Traction Control: OFF (Drift Mode)');
+          return next;
+        });
       }
       if (e.key === 'Escape') {
         if (glbModalOpen) setGlbModalOpen(false);
         else if (settingsOpen) setSettingsOpen(false);
+        else if (drawerOpen) setDrawerOpen(false);
+        else if (focusedMicroNode) setFocusedMicroNode(null);
         else if (selectedPartKey) {
           setSelectedPartKey(null);
           setIsolatePartKey(null);
@@ -310,7 +432,7 @@ export default function App() {
       window.removeEventListener('keydown', onKeyDown);
       window.removeEventListener('keyup', onKeyUp);
     };
-  }, [driving, settingsOpen, glbModalOpen, selectedPartKey, showToast]);
+  }, [driving, settingsOpen, glbModalOpen, drawerOpen, selectedPartKey, focusedMicroNode, showToast]);
 
   const handleSelectVehicle = useCallback((spec: VehicleSpec) => {
     setDriving(false);
@@ -319,6 +441,7 @@ export default function App() {
     setTrimIndex(0);
     setSelectedPartKey(null);
     setIsolatePartKey(null);
+    setFocusedMicroNode(null);
   }, []);
 
   const handleCategoryChange = useCallback(
@@ -381,18 +504,115 @@ export default function App() {
     [aiConfig, isGenerating, handleSelectVehicle, showToast]
   );
 
-  const handleDropGlbFile = useCallback(
-    async (file: File) => {
-      if (!(await isValidGltfBlob(file))) {
-        showToast(`"${file.name}" is not a valid binary .glb or .gltf file.`);
+  const handleDropGlbFiles = useCallback(
+    async (files: File[]) => {
+      let added = 0;
+      let latestId: string | null = null;
+      const existingCount = variantsByVehicle[selectedVehicle.id]?.length || 0;
+
+      for (const file of files) {
+        if (!(await isValidGltfBlob(file))) continue;
+        const created = await addGlbVariant(selectedVehicle.id, file, {
+          fileName: file.name,
+          sourceType: 'upload',
+          vehicle: selectedVehicle,
+          existingCount: existingCount + added,
+        });
+        latestId = created.id;
+        added++;
+      }
+
+      if (added === 0) {
+        showToast('Dropped files were not valid binary .glb or .gltf models.');
         return;
       }
-      await saveGlbBlob(selectedVehicle.id, file, file.name);
-      await refreshStoredGlbs();
+
+      await refreshVariants();
+      if (latestId) {
+        setActiveVariantByVehicle((prev) => ({ ...prev, [selectedVehicle.id]: latestId! }));
+      }
       setGlbVersion((v) => v + 1);
-      showToast(`Attached ${file.name} to ${selectedVehicle.name} (saved in IndexedDB).`);
+      showToast(
+        added === 1
+          ? `Added .glb variant to ${selectedVehicle.name} (saved in IndexedDB).`
+          : `Added ${added} .glb variants to ${selectedVehicle.name} (saved in IndexedDB).`
+      );
     },
-    [selectedVehicle.id, selectedVehicle.name, refreshStoredGlbs, showToast]
+    [selectedVehicle, variantsByVehicle, refreshVariants, showToast]
+  );
+
+  const handleSelectVariant = useCallback(
+    (variantId: string) => {
+      setActiveVariantByVehicle((prev) => ({ ...prev, [selectedVehicle.id]: variantId }));
+      const found = (variantsByVehicle[selectedVehicle.id] || []).find((v) => v.id === variantId);
+      if (found) {
+        showToast(`Switched 3D model to "${found.label}"`);
+      }
+    },
+    [selectedVehicle.id, variantsByVehicle, showToast]
+  );
+
+  const handleRenameVariant = useCallback(
+    async (variant: GlbVariant, nextLabel: string) => {
+      if (!variant.blobKey) return;
+      const updated = await renameGlbVariant(variant.blobKey, nextLabel);
+      if (updated) {
+        await refreshVariants();
+        showToast(`Renamed variant to "${updated.label}"`);
+      }
+    },
+    [refreshVariants, showToast]
+  );
+
+  const handleDeleteVariant = useCallback(
+    async (variant: GlbVariant) => {
+      if (!variant.blobKey) return;
+      await deleteGlbVariant(variant.blobKey);
+      const grouped = await refreshVariants();
+      const remaining = grouped[selectedVehicle.id] || [];
+      setActiveVariantByVehicle((prev) => {
+        const next = { ...prev };
+        if (remaining.length > 0) {
+          next[selectedVehicle.id] = remaining[0].id;
+        } else {
+          delete next[selectedVehicle.id];
+        }
+        return next;
+      });
+      setGlbVersion((v) => v + 1);
+      showToast(`Removed variant "${variant.label}"`);
+    },
+    [selectedVehicle.id, refreshVariants, showToast]
+  );
+
+  const handleCreatorVehicleImported = useCallback(
+    async (
+      targetVehicle: VehicleSpec,
+      isNewVehicle: boolean,
+      variantId: string,
+      message: string,
+      shouldSelect: boolean
+    ) => {
+      if (isNewVehicle) {
+        setCatalog((prev) => {
+          const next = prev.some((v) => v.id === targetVehicle.id)
+            ? prev
+            : [targetVehicle, ...prev];
+          const customOnly = next.filter((v) => !VEHICLE_CATALOG.some((b) => b.id === v.id));
+          savePersistedCustomVehicles(customOnly);
+          return next;
+        });
+      }
+      await refreshVariants();
+      setActiveVariantByVehicle((prev) => ({ ...prev, [targetVehicle.id]: variantId }));
+      if (shouldSelect) {
+        setActiveCategory('all');
+        handleSelectVehicle(targetVehicle);
+      }
+      setGlbVersion((v) => v + 1);
+      showToast(message);
+    },
+    [refreshVariants, handleSelectVehicle, showToast]
   );
 
   const handleShare = useCallback(async () => {
@@ -437,6 +657,14 @@ export default function App() {
     setIsolatePartKey((prev) => (prev === key ? null : key));
   }, []);
 
+  const handleMicroNodeFocus = useCallback(
+    (node: ExplodedMicroNode | null, tier: 0 | 1 | 2 | 3) => {
+      setFocusedMicroNode(node);
+      setExplodeZoomTier(tier);
+    },
+    []
+  );
+
   return (
     <main className="relative w-screen h-screen overflow-hidden bg-[#0b0e14]">
       {/* Full-Viewport Three.js 3D Showroom & 5-World Driving Canvas */}
@@ -445,27 +673,48 @@ export default function App() {
         paintIndex={paintIndex}
         trimIndex={trimIndex}
         glbVersion={glbVersion}
+        activeVariantId={activeVariantId}
         viewMode={viewMode}
+        studioRig={studioRig}
+        cameraPreset={cameraPreset}
+        cameraPresetSignal={cameraPresetSignal}
+        showcaseLights={showcaseLights}
+        shineMode={shineMode}
+        wireframeSubMode={wireframeSubMode}
+        curvatureMode={curvatureMode}
+        showNormals={showNormals}
         exploded={exploded}
         explodeAmount={explodeAmount}
+        explodeAutoPlay={explodeAutoPlay}
+        explodeZoomLink={explodeZoomLink}
+        showDimensions={showDimensions}
         selectedPartKey={selectedPartKey}
         isolatePartKey={isolatePartKey}
         windTunnel={windTunnel}
         xrayFilters={xrayFilters}
+        xrayCutaway={xrayCutaway}
+        xrayAxis={xrayAxis}
+        xrayStyle={xrayStyle}
         turntable={turntable}
         driving={driving}
         driveEnvironment={driveEnvironment}
-        hoodCam={hoodCam}
+        driveCameraMode={driveCameraMode}
+        driveMode={driveMode}
+        driveWeather={driveWeather}
+        tractionControl={tractionControl}
         audioEnabled={audioEnabled}
         resetSignal={resetSignal}
         driveControlsRef={driveControlsRef}
         onTelemetry={setTelemetry}
         onSelectPart={(pk) => {
+          setFocusedMicroNode(null);
           setSelectedPartKey(pk);
-          if (!pk) setIsolatePartKey(null);
+          setIsolatePartKey(pk);
         }}
+        onMicroNodeFocus={handleMicroNodeFocus}
+        onExplodeAmountSync={setExplodeAmount}
         onVehicleLoaded={setLoadedInfo}
-        onDropGlbFile={(file) => void handleDropGlbFile(file)}
+        onDropGlbFiles={(files) => void handleDropGlbFiles(files)}
       />
 
       {/* Showroom Overlay UI */}
@@ -477,10 +726,11 @@ export default function App() {
             activeCategory={activeCategory}
             viewMode={viewMode}
             exploded={exploded}
+            shineMode={shineMode}
             isGenerating={isGenerating}
             aiConfig={aiConfig}
-            storedGlbs={storedGlbs}
-            onCategoryChange={handleCategoryChange}
+            variantsByVehicle={variantsByVehicle}
+            onOpenDrawer={() => setDrawerOpen(true)}
             onSelectVehicle={handleSelectVehicle}
             onBuildCustom={handleBuildCustom}
             onOpenGlbModal={(q) => {
@@ -489,29 +739,62 @@ export default function App() {
             }}
             onViewModeChange={(mode) => {
               setViewMode(mode);
-              if (mode === 'wireframe') showToast('CAD Wireframe & Wind Tunnel Telemetry Active');
-              else if (mode === 'xray') showToast('Thermal X-Ray Subsystem Inspector Active');
+              if (mode === 'wireframe') {
+                showToast('CAD Surface Inspector: Topology, Curvature Map & Wind-Tunnel');
+              } else if (mode === 'xray') {
+                showToast('X-Ray Scanner: 3-Axis Solid Cutaway, Energy Flow & Thermal Load');
+              }
             }}
             onToggleExploded={() => {
               setExploded((prev) => {
                 const next = !prev;
                 if (!next) {
+                  setExplodeAutoPlay(false);
                   setSelectedPartKey(null);
                   setIsolatePartKey(null);
-                } else if (explodeAmount < 0.15) {
-                  setExplodeAmount(0.8);
+                  setFocusedMicroNode(null);
+                  setExplodeZoomTier(0);
+                } else {
+                  setExplodeZoomLink(true);
+                  if (explodeAmount < 0.15) setExplodeAmount(0.75);
                 }
                 showToast(
                   next
-                    ? 'Exploded View Active — Click any assembly to inspect or isolate'
+                    ? '3-Tier Zoom-Driven Teardown — Scroll in to dissect micro hardware'
                     : 'Reassembling Vehicle Parts'
                 );
                 return next;
               });
             }}
+            onToggleShineMode={handleToggleShineMode}
             onOpenSettings={() => {
               setSettingsInitialTab('llm');
               setSettingsOpen(true);
+            }}
+          />
+
+          <GarageDrawer
+            open={drawerOpen}
+            catalog={catalog}
+            vehicle={selectedVehicle}
+            activeCategory={activeCategory}
+            paintIndex={paintIndex}
+            trimIndex={trimIndex}
+            variants={activeVehicleVariants}
+            activeVariantId={activeVariantId}
+            variantsByVehicle={variantsByVehicle}
+            creatorCredit={activeCreatorCredit}
+            onClose={() => setDrawerOpen(false)}
+            onCategoryChange={handleCategoryChange}
+            onSelectVehicle={handleSelectVehicle}
+            onSelectPaint={setPaintIndex}
+            onSelectTrim={setTrimIndex}
+            onSelectVariant={handleSelectVariant}
+            onRenameVariant={(variant, nextLabel) => void handleRenameVariant(variant, nextLabel)}
+            onDeleteVariant={(variant) => void handleDeleteVariant(variant)}
+            onOpenAddGlb={() => {
+              setGlbInitialQuery(selectedVehicle.name);
+              setGlbModalOpen(true);
             }}
           />
 
@@ -519,48 +802,116 @@ export default function App() {
 
           <InspectionOverlays
             viewMode={viewMode}
+            wireframeSubMode={wireframeSubMode}
+            curvatureMode={curvatureMode}
+            showNormals={showNormals}
             exploded={exploded}
             explodeAmount={explodeAmount}
+            explodeAutoPlay={explodeAutoPlay}
+            explodeZoomLink={explodeZoomLink}
+            explodeZoomTier={explodeZoomTier}
+            focusedMicroNode={focusedMicroNode}
+            showDimensions={showDimensions}
             selectedPartKey={selectedPartKey}
             isolatePartKey={isolatePartKey}
             windTunnel={windTunnel}
             xrayFilters={xrayFilters}
+            xrayCutaway={xrayCutaway}
+            xrayAxis={xrayAxis}
+            xrayStyle={xrayStyle}
             loadedInfo={loadedInfo}
-            onChangeExplodeAmount={setExplodeAmount}
+            onChangeWireframeSubMode={(sub) => {
+              setWireframeSubMode(sub);
+              if (sub === 'aero') setWindTunnel(true);
+            }}
+            onChangeCurvatureMode={setCurvatureMode}
+            onToggleShowNormals={() => setShowNormals((n) => !n)}
+            onChangeExplodeAmount={(val) => {
+              setExplodeAutoPlay(false);
+              setExplodeZoomLink(false);
+              setExplodeAmount(val);
+            }}
+            onToggleExplodeAutoPlay={() => {
+              setExplodeAutoPlay((a) => {
+                const next = !a;
+                if (next) setExplodeZoomLink(false);
+                return next;
+              });
+            }}
+            onToggleExplodeZoomLink={() => {
+              setExplodeZoomLink((z) => {
+                const next = !z;
+                if (next) setExplodeAutoPlay(false);
+                showToast(
+                  next
+                    ? 'Zoom-Link ON — Scroll closer for Tier 2 & Tier 3 teardown'
+                    : 'Manual Teardown Slider Active'
+                );
+                return next;
+              });
+            }}
+            onToggleShowDimensions={() => setShowDimensions((d) => !d)}
+            onReassembleAll={() => {
+              setExplodeAutoPlay(false);
+              setExplodeAmount(0);
+              setSelectedPartKey(null);
+              setIsolatePartKey(null);
+              setFocusedMicroNode(null);
+              setExplodeZoomTier(0);
+              setExploded(false);
+              showToast('Vehicle Reassembled');
+            }}
             onClearSelectedPart={() => {
               setSelectedPartKey(null);
               setIsolatePartKey(null);
             }}
+            onClearMicroNode={() => setFocusedMicroNode(null)}
             onToggleIsolatePart={handleToggleIsolatePart}
             onToggleWindTunnel={() => setWindTunnel((w) => !w)}
             onToggleXraySubsystem={handleToggleXraySubsystem}
-            onOpenGlbModal={() => {
-              setGlbInitialQuery(selectedVehicle.name);
-              setGlbModalOpen(true);
-            }}
+            onChangeXrayCutaway={setXrayCutaway}
+            onChangeXrayAxis={setXrayAxis}
+            onChangeXrayStyle={setXrayStyle}
           />
 
           <BottomConfigurator
-            vehicle={selectedVehicle}
-            paintIndex={paintIndex}
-            trimIndex={trimIndex}
-            compact={dockCompact}
-            turntable={turntable}
+            studioRig={studioRig}
+            cameraPreset={cameraPreset}
+            showcaseLights={showcaseLights}
             shareCopied={shareCopied}
-            onSelectPaint={setPaintIndex}
-            onSelectTrim={setTrimIndex}
-            onToggleCompact={() => setDockCompact((c) => !c)}
+            onChangeStudioRig={(rig) => {
+              setStudioRig(rig);
+              showToast(
+                rig === 'obsidian'
+                  ? 'Studio Rig: Dark Obsidian'
+                  : rig === 'daylight'
+                    ? 'Studio Rig: Daylight Cyclorama'
+                    : 'Studio Rig: Golden Hangar'
+              );
+            }}
+            onSelectCameraPreset={(preset) => {
+              setCameraPreset(preset);
+              setCameraPresetSignal((n) => n + 1);
+            }}
+            onToggleShowcaseLights={() => setShowcaseLights((v) => !v)}
             onPrevVehicle={() => cycleVehicle(-1)}
             onNextVehicle={() => cycleVehicle(1)}
-            onToggleTurntable={() => setTurntable((t) => !t)}
+            onResetCamera={() => {
+              setCameraPreset('front34');
+              setCameraPresetSignal((n) => n + 1);
+              showToast('Camera reset to Front 3/4');
+            }}
             onShare={handleShare}
             onDriveIt={() => {
+              setDrawerOpen(false);
+              setExplodeAutoPlay(false);
               setExploded(false);
               setSelectedPartKey(null);
               setIsolatePartKey(null);
+              setFocusedMicroNode(null);
               setDriving(true);
               showToast(
-                `${DRIVE_ENVIRONMENT_PRESETS[driveEnvironment].label} — Switch worlds anytime in Drive HUD`
+                `${DRIVE_ENVIRONMENT_PRESETS[driveEnvironment].label} — M: Mode · C: Camera · Hold Brk+Gas: Launch`
               );
             }}
           />
@@ -574,16 +925,43 @@ export default function App() {
           trimIndex={trimIndex}
           telemetry={telemetry}
           driveEnvironment={driveEnvironment}
+          driveMode={driveMode}
+          driveWeather={driveWeather}
           useKmh={useKmh}
-          hoodCam={hoodCam}
+          cameraMode={driveCameraMode}
+          tractionControl={tractionControl}
           audioEnabled={audioEnabled}
+          shineMode={shineMode}
           onChangeEnvironment={(env) => {
             setDriveEnvironment(env);
+            if (env === 'night_neon_city' && driveWeather === 'clear_noon') {
+              setDriveWeather('midnight');
+            }
             showToast(`World switched to ${DRIVE_ENVIRONMENT_PRESETS[env].label}`);
           }}
+          onChangeDriveMode={(mode) => {
+            setDriveMode(mode);
+            showToast(`Driving Mode: ${mode === 'track' ? 'TRACK / DRIFT' : mode.toUpperCase()}`);
+          }}
+          onChangeDriveWeather={(w) => {
+            setDriveWeather(w);
+            const label = w.replace('_', ' ').toUpperCase();
+            showToast(`Atmosphere: ${label}`);
+          }}
           onToggleUnit={() => setUseKmh((u) => !u)}
-          onToggleCam={() => setHoodCam((c) => !c)}
+          onChangeCameraMode={(mode) => {
+            setDriveCameraMode(mode);
+            showToast(`Camera: ${mode.toUpperCase()} CAM`);
+          }}
+          onToggleTractionControl={() => {
+            setTractionControl((prev) => {
+              const next = !prev;
+              showToast(next ? 'Traction Control: ON' : 'Traction Control: OFF (Drift Mode)');
+              return next;
+            });
+          }}
           onToggleAudio={() => setAudioEnabled((a) => !a)}
+          onToggleShineMode={handleToggleShineMode}
           onReset={() => {
             setResetSignal((n) => n + 1);
             showToast('Vehicle position reset.');
@@ -593,19 +971,29 @@ export default function App() {
         />
       )}
 
-      {/* 3-Source @glb Acquisition Modal */}
+      {/* 4-Source @glb Multi-Variant & Creator Studio Acquisition Modal */}
       <GlbAcquisitionModal
         open={glbModalOpen}
         vehicle={selectedVehicle}
+        catalog={catalog}
+        aiConfig={aiConfig}
         initialQuery={glbInitialQuery}
         textTo3DConfig={textTo3DConfig}
-        hasStoredGlb={Boolean(storedGlbs[selectedVehicle.id])}
+        variants={activeVehicleVariants}
+        activeVariantId={activeVariantId}
         onClose={() => setGlbModalOpen(false)}
-        onGlbAttached={async (_vehicleId, msg) => {
-          await refreshStoredGlbs();
+        onGlbAttached={async (vehicleId, msg, newVariantId) => {
+          await refreshVariants();
+          if (newVariantId) {
+            setActiveVariantByVehicle((prev) => ({ ...prev, [vehicleId]: newVariantId }));
+          }
           setGlbVersion((v) => v + 1);
           showToast(msg);
         }}
+        onCreatorVehicleImported={handleCreatorVehicleImported}
+        onSelectVariant={handleSelectVariant}
+        onRenameVariant={(variant, nextLabel) => void handleRenameVariant(variant, nextLabel)}
+        onDeleteVariant={(variant) => void handleDeleteVariant(variant)}
         onOpen3DSettings={() => {
           setSettingsInitialTab('mesh3d');
           setSettingsOpen(true);
@@ -619,11 +1007,11 @@ export default function App() {
         config={aiConfig}
         textTo3DConfig={textTo3DConfig}
         catalog={catalog}
-        storedGlbs={storedGlbs}
+        variantsByVehicle={variantsByVehicle}
         onClose={() => setSettingsOpen(false)}
         onSave={handleSaveSettings}
         onGlbStoreUpdated={async (msg) => {
-          await refreshStoredGlbs();
+          await refreshVariants();
           setGlbVersion((v) => v + 1);
           showToast(msg);
         }}
@@ -634,7 +1022,7 @@ export default function App() {
         <div
           role="status"
           aria-live="polite"
-          className="fixed top-[106px] sm:top-[112px] left-1/2 -translate-x-1/2 z-40 px-4 py-2 rounded-xl bg-[#0d1119]/95 border border-orange-500/45 text-xs sm:text-sm font-medium text-slate-100 shadow-2xl pointer-events-none max-w-[90vw] truncate"
+          className="fixed top-[62px] left-1/2 -translate-x-1/2 z-40 px-4 py-2 rounded-xl bg-[#0d1119]/95 border border-orange-500/45 text-xs sm:text-sm font-medium text-slate-100 shadow-2xl pointer-events-none max-w-[90vw] truncate"
         >
           {toast}
         </div>
