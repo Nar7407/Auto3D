@@ -1486,6 +1486,84 @@ export function createAtmosphericSkyDome(initialCfg: DriveEnvVisualConfig): {
   mesh.frustumCulled = false;
   mesh.renderOrder = -2;
 
+  // Drifting Layered 3D Cumulus Cloud Clusters floating at altitude 175m–310m
+  const cloudPuffs: THREE.BufferGeometry[] = [];
+  const puffDefs: Array<[number, number, number, number, number, number]> = [
+    [0, 0, 0, 22, 9.5, 16],
+    [-16, -1.8, 4, 15, 7.2, 13],
+    [17, -1.4, -3, 16, 7.6, 14],
+    [4, 4.2, 2, 14, 6.8, 12],
+    [-8, 3.0, -5, 12, 6.2, 11],
+  ];
+  for (const [px, py, pz, sx, sy, sz] of puffDefs) {
+    const g = new THREE.IcosahedronGeometry(1, 1);
+    g.scale(sx, sy, sz);
+    g.translate(px, py, pz);
+    cloudPuffs.push(g);
+  }
+  const cloudClusterGeo = mergeSimpleGeometries(cloudPuffs);
+  cloudPuffs.forEach((g) => g.dispose());
+
+  const cloudMat = new THREE.MeshLambertMaterial({
+    color: 0xffffff,
+    emissive: new THREE.Color(initialCfg.skyHorizon),
+    emissiveIntensity: 0.42,
+    transparent: true,
+    opacity: Math.min(0.76, initialCfg.cloudAlpha * 0.92),
+    depthWrite: false,
+    fog: false,
+  });
+
+  const CLOUD_COUNT = 38;
+  const cloudInst = new THREE.InstancedMesh(cloudClusterGeo, cloudMat, CLOUD_COUNT);
+  cloudInst.frustumCulled = false;
+  cloudInst.renderOrder = -1;
+  const cloudSeeds: Array<{
+    angle: number;
+    radius: number;
+    alt: number;
+    sx: number;
+    sy: number;
+    sz: number;
+    speed: number;
+    yaw: number;
+  }> = [];
+  const cloudDummy = new THREE.Object3D();
+  for (let i = 0; i < CLOUD_COUNT; i++) {
+    const s1 = Math.sin(i * 12.9898 + 4.1414) * 43758.5453;
+    const f1 = s1 - Math.floor(s1);
+    const s2 = Math.sin(i * 78.233 + 1.919) * 24634.6345;
+    const f2 = s2 - Math.floor(s2);
+    const s3 = Math.sin(i * 39.425 + 7.13) * 19283.4123;
+    const f3 = s3 - Math.floor(s3);
+    cloudSeeds.push({
+      angle: (i / CLOUD_COUNT) * Math.PI * 2 + f1 * 0.22,
+      radius: 460 + f2 * 780,
+      alt: 185 + f3 * 135,
+      sx: 1.2 + f1 * 1.9,
+      sy: 0.85 + f2 * 0.75,
+      sz: 1.1 + f3 * 1.6,
+      speed: 0.0028 + f1 * 0.0032,
+      yaw: f2 * Math.PI * 2,
+    });
+  }
+  const updateClouds = (timeSec: number) => {
+    if (!cloudInst.visible) return;
+    for (let i = 0; i < CLOUD_COUNT; i++) {
+      const cs = cloudSeeds[i];
+      const ang = cs.angle + timeSec * cs.speed;
+      cloudDummy.position.set(Math.cos(ang) * cs.radius, cs.alt, Math.sin(ang) * cs.radius);
+      cloudDummy.rotation.set(0, cs.yaw + ang * 0.25, 0);
+      cloudDummy.scale.set(cs.sx, cs.sy, cs.sz);
+      cloudDummy.updateMatrix();
+      cloudInst.setMatrixAt(i, cloudDummy.matrix);
+    }
+    cloudInst.instanceMatrix.needsUpdate = true;
+  };
+  cloudInst.visible = initialCfg.cloudAlpha > 0.08 && !initialCfg.hasStars;
+  updateClouds(0);
+  mesh.add(cloudInst);
+
   // Procedural Sun Lensflare anchored along the sky dome sun vector (subtle golden bokeh)
   const flareTextures = createSunLensflareTextures();
   const lensflare = new Lensflare();
@@ -1515,21 +1593,30 @@ export function createAtmosphericSkyDome(initialCfg: DriveEnvVisualConfig): {
       uniforms.uHasStars.value = cfg.hasStars ? 1.0 : 0.0;
       uniforms.uHasNeonHorizon.value = cfg.hasNeonHorizon ? 1.0 : 0.0;
 
+      // Sync 3D volumetric cloud tint & opacity with sun/weather
+      cloudInst.visible = cfg.cloudAlpha > 0.08 && !cfg.hasStars;
+      cloudMat.color.set(cfg.sunColor).lerp(new THREE.Color(0xffffff), 0.58);
+      cloudMat.emissive.set(cfg.skyHorizon);
+      cloudMat.emissiveIntensity = cfg.isDarkHeadlights ? 0.14 : 0.44;
+      cloudMat.opacity = Math.min(0.76, cfg.cloudAlpha * 0.92);
+
       sunVec.set(...cfg.sunDir).normalize();
       lensflare.position.copy(sunVec).multiplyScalar(sunDist);
-      // Enable subtle sun lensflare on bright / golden-hour skies (coastal, desert, sunset, clear circuit)
       const isSunnyOrGolden = !cfg.hasStars && cfg.fogDensity < 0.0019 && cfg.cloudAlpha < 0.68;
       lensflare.visible = isSunnyOrGolden;
     },
     updatePosition: (worldX: number, worldZ: number, timeSec: number) => {
       mesh.position.set(worldX, 0, worldZ);
       uniforms.uTime.value = timeSec;
+      updateClouds(timeSec);
     },
     dispose: () => {
       lensflare.dispose();
       flareTextures.mainFlare.dispose();
       flareTextures.ringFlare.dispose();
       flareTextures.hexFlare.dispose();
+      cloudClusterGeo.dispose();
+      cloudMat.dispose();
       geo.dispose();
       mat.dispose();
     },
@@ -1570,13 +1657,40 @@ export function createCoastalOceanWater(): {
       uniform float uTime;
       varying vec3 vWorldPos;
       varying float vWaveH;
+      varying vec3 vGerstnerNormal;
+
+      // True trochoidal Gerstner wave helper (horizontal + vertical orbital swell displacement)
+      vec3 gerstnerWave(vec2 pos, vec2 dir, float steepness, float wavelength, float speed, float t, inout vec3 tangent, inout vec3 binormal) {
+        float k = 6.2831853 / wavelength;
+        float f = k * (dot(dir, pos) - speed * t);
+        float a = steepness / k;
+        float cosF = cos(f);
+        float sinF = sin(f);
+        tangent += vec3(
+          -dir.x * dir.x * (steepness * sinF),
+          dir.x * (steepness * cosF),
+          -dir.x * dir.y * (steepness * sinF)
+        );
+        binormal += vec3(
+          -dir.x * dir.y * (steepness * sinF),
+          dir.y * (steepness * cosF),
+          -dir.y * dir.y * (steepness * sinF)
+        );
+        return vec3(dir.x * (a * cosF), a * sinF, dir.y * (a * cosF));
+      }
 
       void main() {
         vec4 worldPos = modelMatrix * vec4(position, 1.0);
-        float w1 = sin(worldPos.x * 0.055 + uTime * 1.45) * cos(worldPos.z * 0.042 + uTime * 1.15) * 0.32;
-        float w2 = sin(worldPos.x * 0.13 - worldPos.z * 0.09 + uTime * 2.2) * 0.12;
-        worldPos.y += w1 + w2;
-        vWaveH = w1 + w2;
+        vec3 tangent = vec3(1.0, 0.0, 0.0);
+        vec3 binormal = vec3(0.0, 0.0, 1.0);
+        vec2 p = worldPos.xz;
+        vec3 disp = vec3(0.0);
+        disp += gerstnerWave(p, normalize(vec2(-0.92, 0.38)), 0.16, 48.0, 6.2, uTime, tangent, binormal);
+        disp += gerstnerWave(p, normalize(vec2(-0.68, -0.73)), 0.12, 26.0, 4.8, uTime, tangent, binormal);
+        disp += gerstnerWave(p, normalize(vec2(-0.98, -0.18)), 0.08, 13.5, 3.6, uTime, tangent, binormal);
+        worldPos.xyz += disp;
+        vWaveH = disp.y;
+        vGerstnerNormal = normalize(cross(binormal, tangent));
         vWorldPos = worldPos.xyz;
         gl_Position = projectionMatrix * viewMatrix * worldPos;
       }
@@ -1594,19 +1708,18 @@ export function createCoastalOceanWater(): {
 
       varying vec3 vWorldPos;
       varying float vWaveH;
+      varying vec3 vGerstnerNormal;
 
       void main() {
-        // Dual scrolling procedural normal map layers + analytical Gerstner wave normals
+        // Dual scrolling procedural normal map layers blended with analytical Gerstner wave normals
         vec2 uv1 = vWorldPos.xz * 0.018 + vec2(uTime * 0.022, uTime * 0.014);
         vec2 uv2 = vWorldPos.xz * 0.043 - vec2(uTime * 0.016, -uTime * 0.025);
         vec3 nMap1 = texture2D(uNormalMap, uv1).rgb * 2.0 - 1.0;
         vec3 nMap2 = texture2D(uNormalMap, uv2).rgb * 2.0 - 1.0;
 
-        float nx = (nMap1.x * 0.34 + nMap2.x * 0.22) +
-                   cos(vWorldPos.x * 0.09 + uTime * 1.6) * 0.14;
-        float nz = (nMap1.y * 0.34 + nMap2.y * 0.22) +
-                   sin(vWorldPos.z * 0.08 + uTime * 1.35) * 0.14;
-        vec3 N = normalize(vec3(-nx, 1.0, -nz));
+        float nx = (nMap1.x * 0.30 + nMap2.x * 0.20);
+        float nz = (nMap1.y * 0.30 + nMap2.y * 0.20);
+        vec3 N = normalize(vGerstnerNormal + vec3(-nx, 0.0, -nz));
         vec3 V = normalize(cameraPosition - vWorldPos);
         vec3 L = normalize(uSunDir);
 
@@ -1969,15 +2082,21 @@ export function createUpgradedPropGeometries(): UpgradedPropGeometries {
   const catchFenceSegment = mergeSimpleGeometries(fenceParts);
   fenceParts.forEach((g) => g.dispose());
 
-  // 7. Highway Steel/Wood Guardrail Section
+  // 7. Galvanized Steel W-Beam Guardrail Section with Ribbed Profile & Reflector Bollard Post
   const railParts: THREE.BufferGeometry[] = [];
-  const postL = new THREE.BoxGeometry(0.18, 1.05, 0.18);
-  postL.translate(0, 0.52, -1.6);
-  const postR = new THREE.BoxGeometry(0.18, 1.05, 0.18);
-  postR.translate(0, 0.52, 1.6);
-  const wBeam = new THREE.BoxGeometry(0.14, 0.34, 4.4);
-  wBeam.translate(0, 0.72, 0);
-  railParts.push(postL, postR, wBeam);
+  const postL = new THREE.BoxGeometry(0.18, 1.08, 0.18);
+  postL.translate(0, 0.54, -1.7);
+  const postR = new THREE.BoxGeometry(0.18, 1.08, 0.18);
+  postR.translate(0, 0.54, 1.7);
+  const wBeamUpper = new THREE.BoxGeometry(0.16, 0.15, 4.6);
+  wBeamUpper.translate(-0.04, 0.84, 0);
+  const wBeamMid = new THREE.BoxGeometry(0.11, 0.14, 4.6);
+  wBeamMid.translate(0.03, 0.72, 0);
+  const wBeamLower = new THREE.BoxGeometry(0.16, 0.15, 4.6);
+  wBeamLower.translate(-0.04, 0.60, 0);
+  const reflectorPost = new THREE.BoxGeometry(0.10, 0.32, 0.10);
+  reflectorPost.translate(-0.05, 1.18, 0);
+  railParts.push(postL, postR, wBeamUpper, wBeamMid, wBeamLower, reflectorPost);
   const guardrailPost = mergeSimpleGeometries(railParts);
   railParts.forEach((g) => g.dispose());
 

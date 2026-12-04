@@ -1112,7 +1112,7 @@ export const ShowroomScene: React.FC<ShowroomSceneProps> = ({
       rim.color.setHex(vis.hasNeonHorizon ? 0x38bdf8 : vis.hemiSky);
     }
     if (renderer) {
-      renderer.toneMappingExposure = vis.exposure;
+      renderer.toneMappingExposure = Math.max(1.08, vis.exposure);
     }
     driveProbeFrameRef.current = 3;
     applyBloomForShineMode(propsRef.current.shineMode);
@@ -1676,8 +1676,8 @@ export const ShowroomScene: React.FC<ShowroomSceneProps> = ({
           onTelemetryRef.current(tel);
         }
 
-        // High-speed cinematic vignette & subtle chromatic aberration (>200 km/h)
-        const targetSpeedFx = THREE.MathUtils.clamp((tel.speedKmh - 200) / 140, 0, 1);
+        // High-speed cinematic vignette & subtle chromatic aberration (>220 km/h)
+        const targetSpeedFx = THREE.MathUtils.clamp((tel.speedKmh - 220) / 130, 0, 1);
         speedIntensityRef.current = THREE.MathUtils.lerp(
           speedIntensityRef.current,
           targetSpeedFx,

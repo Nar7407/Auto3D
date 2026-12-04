@@ -630,9 +630,9 @@ const CHUNK_SIZE = 600;
 const CHUNK_SEGS = 44;
 const PROPS_PRIMARY_PER_CHUNK = 48;
 const PROPS_SECONDARY_PER_CHUNK = 24;
-const ROADSIDE_PER_CHUNK = 38;
-const GRASS_PER_CHUNK = 160;
-const DETAIL_PER_CHUNK = 48;
+const ROADSIDE_PER_CHUNK = 46;
+const GRASS_PER_CHUNK = 260;
+const DETAIL_PER_CHUNK = 54;
 
 export function buildDriveEnvironment(
   initialEnv: DriveEnvironmentId = 'race_circuit',
@@ -919,6 +919,34 @@ export function buildDriveEnvironment(
   disposableGeos.push(pillarGeo, beamGeo, signGeo, brakeBoardGeo, brakePostGeo, neonArcGeo);
 
   const landmarkTempGeos: THREE.BufferGeometry[] = [];
+  const landmarkTempTex: THREE.Texture[] = [];
+  const festivalFlags: Array<{ mesh: THREE.Mesh; phase: number; baseRotY: number }> = [];
+
+  const createKmMarkerTexture = (kmLabel: string): THREE.CanvasTexture => {
+    const c = document.createElement('canvas');
+    c.width = 256;
+    c.height = 128;
+    const ctx = c.getContext('2d')!;
+    ctx.fillStyle = '#0f172a';
+    ctx.fillRect(0, 0, 256, 128);
+    ctx.strokeStyle = '#f8fafc';
+    ctx.lineWidth = 8;
+    ctx.strokeRect(8, 8, 240, 112);
+    ctx.fillStyle = '#fbbf24';
+    ctx.fillRect(14, 14, 228, 28);
+    ctx.fillStyle = '#090d16';
+    ctx.font = 'bold 18px sans-serif';
+    ctx.textAlign = 'center';
+    ctx.fillText('HORIZON ROUTE', 128, 34);
+    ctx.fillStyle = '#ffffff';
+    ctx.font = 'bold 48px monospace';
+    ctx.fillText(kmLabel, 128, 96);
+    const tex = new THREE.CanvasTexture(c);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    tex.needsUpdate = true;
+    landmarkTempTex.push(tex);
+    return tex;
+  };
 
   const buildGrandstandAt = (x: number, z: number, yaw: number) => {
     const gy = getTerrainHeight(x, z);
@@ -972,6 +1000,9 @@ export function buildDriveEnvironment(
     landmarksGroup.clear();
     landmarkTempGeos.forEach((g) => g.dispose());
     landmarkTempGeos.length = 0;
+    landmarkTempTex.forEach((t) => t.dispose());
+    landmarkTempTex.length = 0;
+    festivalFlags.length = 0;
     fixedColliders.length = 0;
 
     if (envId === 'night_neon_city') {
@@ -1092,6 +1123,204 @@ export function buildDriveEnvironment(
         fixedColliders.push({ x: px, y: gy, z: pz, radius: 0.72, type: 'pillar' });
       }
       landmarksGroup.add(archGroup);
+    }
+
+    // 2b. Illuminated Horizon Festival Outpost Arches (with animated fluttering flags, floodlights & spectator decks)
+    const festTrussGeo = new THREE.BoxGeometry(0.65, 11.2, 0.65);
+    const festHeaderGeo = new THREE.BoxGeometry(25.2, 1.55, 1.15);
+    const festGlowStripGeo = new THREE.BoxGeometry(24.2, 0.28, 1.24);
+    const festFlagGeo = new THREE.PlaneGeometry(1.15, 2.25);
+    festFlagGeo.translate(0.58, 0, 0);
+    const festFloodBeamGeo = new THREE.ConeGeometry(4.6, 11.5, 12, 1, true);
+    const festDeckGeo = new THREE.BoxGeometry(16, 0.45, 7.5);
+    const festPostGeo = new THREE.CylinderGeometry(0.14, 0.18, 3.8, 7);
+    const festCanopyGeo = new THREE.BoxGeometry(16.6, 0.24, 7.8);
+    const stoneWallGeo = new THREE.BoxGeometry(1.3, 2.2, 22);
+    const kmSignGeo = new THREE.BoxGeometry(1.75, 0.92, 0.12);
+    const kmPostGeo = new THREE.CylinderGeometry(0.06, 0.07, 2.4, 6);
+    landmarkTempGeos.push(
+      festTrussGeo,
+      festHeaderGeo,
+      festGlowStripGeo,
+      festFlagGeo,
+      festFloodBeamGeo,
+      festDeckGeo,
+      festPostGeo,
+      festCanopyGeo,
+      stoneWallGeo,
+      kmSignGeo,
+      kmPostGeo
+    );
+
+    const festPinkMat = new THREE.MeshStandardMaterial({
+      color: 0xec4899,
+      emissive: 0xec4899,
+      emissiveIntensity: 2.2,
+      roughness: 0.25,
+    });
+    const festAmberMat = new THREE.MeshStandardMaterial({
+      color: 0xfbbf24,
+      emissive: 0xf59e0b,
+      emissiveIntensity: 2.0,
+      roughness: 0.25,
+    });
+    const festCyanMat = new THREE.MeshStandardMaterial({
+      color: 0x38bdf8,
+      emissive: 0x06b6d4,
+      emissiveIntensity: 2.0,
+      roughness: 0.25,
+    });
+    const festWoodMat = new THREE.MeshStandardMaterial({
+      color: 0x8b623f,
+      roughness: 0.82,
+      metalness: 0.05,
+    });
+    const stoneWallMat = new THREE.MeshStandardMaterial({
+      map: pbrTex.cliffMap,
+      bumpMap: pbrTex.cliffBump,
+      bumpScale: 0.25,
+      color: envId === 'desert_dunes' ? 0xc0683c : envId === 'alpine_snow' ? 0x9aa9bc : 0x8e8a80,
+      roughness: 0.9,
+    });
+    const festBeamMat = createFresnelBeamMaterial(0xfff1d0, 0.14);
+    const flagMats = [festPinkMat, festAmberMat, festCyanMat].map((src) => {
+      const fm = new THREE.MeshStandardMaterial({
+        color: src.color,
+        emissive: src.emissive,
+        emissiveIntensity: 0.55,
+        roughness: 0.55,
+        side: THREE.DoubleSide,
+      });
+      disposableMats.push(fm);
+      return fm;
+    });
+    disposableMats.push(festPinkMat, festAmberMat, festCyanMat, festWoodMat, stoneWallMat, festBeamMat);
+
+    // Place 3 Horizon Festival Outpost Arches + Spectator Viewing Decks around the world
+    const outpostSpots: Array<{ x: number; z: number; yaw: number }> = [
+      { x: 0, z: 96, yaw: 0 },
+    ];
+    for (const th of [Math.PI * 0.42, Math.PI * 1.42]) {
+      const r0 = getHighwayLoopRadius(th);
+      const r1 = getHighwayLoopRadius(th + 0.02);
+      const x0 = Math.cos(th) * r0;
+      const z0 = Math.sin(th) * r0;
+      outpostSpots.push({
+        x: x0,
+        z: z0,
+        yaw: Math.atan2(Math.cos(th + 0.02) * r1 - x0, Math.sin(th + 0.02) * r1 - z0),
+      });
+    }
+
+    for (let oi = 0; oi < outpostSpots.length; oi++) {
+      const op = outpostSpots[oi];
+      const oy = getTerrainHeight(op.x, op.z);
+      const og = new THREE.Group();
+      og.position.set(op.x, oy, op.z);
+      og.rotation.y = op.yaw;
+
+      for (const side of [-1, 1]) {
+        const tower = new THREE.Mesh(festTrussGeo, archMat);
+        tower.position.set(side * 12.1, 5.6, 0);
+        tower.castShadow = true;
+        og.add(tower);
+
+        // Floodlight volumetric beam angled down across the roadway
+        const beam = new THREE.Mesh(festFloodBeamGeo, festBeamMat);
+        beam.position.set(side * 7.5, 5.4, 0);
+        beam.rotation.z = side * 0.28;
+        og.add(beam);
+
+        const px = op.x + Math.cos(op.yaw) * (side * 12.1);
+        const pz = op.z - Math.sin(op.yaw) * (side * 12.1);
+        fixedColliders.push({ x: px, y: oy, z: pz, radius: 0.78, type: 'pillar' });
+      }
+
+      const header = new THREE.Mesh(festHeaderGeo, archMat);
+      header.position.y = 10.6;
+      header.castShadow = true;
+      og.add(header);
+
+      const stripTop = new THREE.Mesh(festGlowStripGeo, oi % 2 === 0 ? festPinkMat : festCyanMat);
+      stripTop.position.y = 11.45;
+      const stripBot = new THREE.Mesh(festGlowStripGeo, festAmberMat);
+      stripBot.position.y = 9.75;
+      og.add(stripTop, stripBot);
+
+      // 8 Colorful Fluttering Festival Pennant Flags mounted along the outpost header
+      for (let f = 0; f < 8; f++) {
+        const fx = -10.5 + f * 3.0;
+        const flag = new THREE.Mesh(festFlagGeo, flagMats[(f + oi) % flagMats.length]);
+        flag.position.set(fx, 12.55, 0);
+        og.add(flag);
+        festivalFlags.push({ mesh: flag, phase: f * 0.85 + oi * 1.7, baseRotY: 0.15 });
+      }
+
+      // Elevated Spectator Viewing Deck flanking the festival outpost
+      const deckGroup = new THREE.Group();
+      deckGroup.position.set(19.5, 0, 0);
+      const deckFloor = new THREE.Mesh(festDeckGeo, festWoodMat);
+      deckFloor.position.y = 3.2;
+      deckFloor.castShadow = true;
+      deckFloor.receiveShadow = true;
+      const canopy = new THREE.Mesh(festCanopyGeo, oi % 2 === 0 ? festPinkMat : festAmberMat);
+      canopy.position.y = 6.5;
+      deckGroup.add(deckFloor, canopy);
+      for (const sx of [-7.2, 7.2]) {
+        for (const sz of [-3.1, 3.1]) {
+          const post = new THREE.Mesh(festPostGeo, archMat);
+          post.position.set(sx, 3.2, sz);
+          post.scale.set(1, 1.7, 1);
+          deckGroup.add(post);
+        }
+      }
+      og.add(deckGroup);
+      landmarksGroup.add(og);
+    }
+
+    // 2c. Kilometer Distance Marker Signs (1 KM, 2 KM, 3 KM, 4 KM) along the 4.05km Loop + Spawn Spur
+    const kmSpots: Array<{ label: string; x: number; z: number; yaw: number }> = [
+      { label: '0.5 KM', x: ROAD_HALF_WIDTH + 3.1, z: 220, yaw: 0 },
+    ];
+    for (let k = 1; k <= 4; k++) {
+      const th = (k / 4) * Math.PI * 2 + 0.12;
+      const r = getHighwayLoopRadius(th);
+      const x = Math.cos(th) * (r + ROAD_HALF_WIDTH + 3.2);
+      const z = Math.sin(th) * (r + ROAD_HALF_WIDTH + 3.2);
+      kmSpots.push({ label: `${k} KM`, x, z, yaw: -th + Math.PI * 0.5 });
+    }
+    for (const ks of kmSpots) {
+      const ky = getTerrainHeight(ks.x, ks.z);
+      const kmMat = new THREE.MeshStandardMaterial({
+        map: createKmMarkerTexture(ks.label),
+        roughness: 0.35,
+        metalness: 0.18,
+      });
+      disposableMats.push(kmMat);
+      const kg = new THREE.Group();
+      kg.position.set(ks.x, ky, ks.z);
+      kg.rotation.y = ks.yaw;
+      const post = new THREE.Mesh(kmPostGeo, archMat);
+      post.position.y = 1.2;
+      const sign = new THREE.Mesh(kmSignGeo, kmMat);
+      sign.position.y = 2.35;
+      sign.castShadow = true;
+      kg.add(post, sign);
+      landmarksGroup.add(kg);
+    }
+
+    // 2d. Stone Retaining Walls along hillside road cuts (Coastal, Alpine, Race Circuit, Desert)
+    if (envId !== 'night_neon_city') {
+      for (const wz of [68, 196, 342]) {
+        const side = wz === 196 ? 1 : -1;
+        const wx = side * (ROAD_HALF_WIDTH + 4.4);
+        const wy = getTerrainHeight(wx, wz);
+        const wall = new THREE.Mesh(stoneWallGeo, stoneWallMat);
+        wall.position.set(wx, wy + 0.85, wz);
+        wall.castShadow = true;
+        wall.receiveShadow = true;
+        landmarksGroup.add(wall);
+      }
     }
 
     // 3. Environment-Specific Hero Landmarks
@@ -2067,14 +2296,18 @@ export function buildDriveEnvironment(
         dummy.updateMatrix();
         chunk.grassInst.setMatrixAt(gCount, dummy.matrix);
 
-        // Per-instance organic color tinting (subtle wildflowers & dry/lush grass variation)
+        // Per-instance organic color tinting (dense emerald ferns, sunlit grass & multi-hued wildflowers)
         const tintPick = hash2D(cx, cz, 4300 + i);
         if (isDesert) {
           tmpCol.setRGB(0.86 + tintPick * 0.14, 0.78 + tintPick * 0.12, 0.52);
-        } else if (tintPick > 0.89) {
-          tmpCol.setRGB(0.95, 0.88, 0.42); // Golden roadside wildflowers!
+        } else if (tintPick > 0.92) {
+          tmpCol.setRGB(0.98, 0.86, 0.34); // Golden roadside wildflowers
+        } else if (tintPick > 0.86) {
+          tmpCol.setRGB(0.95, 0.44, 0.52); // Wild poppies / pink clover blooms
+        } else if (tintPick > 0.81) {
+          tmpCol.setRGB(0.76, 0.62, 0.96); // Wild lavender clusters
         } else {
-          tmpCol.setRGB(0.68 + tintPick * 0.28, 0.84 + tintPick * 0.16, 0.54 + tintPick * 0.14);
+          tmpCol.setRGB(0.56 + tintPick * 0.32, 0.78 + tintPick * 0.22, 0.44 + tintPick * 0.18);
         }
         chunk.grassInst.setColorAt(gCount, tmpCol);
         gCount++;
@@ -2167,6 +2400,13 @@ export function buildDriveEnvironment(
       for (let i = 0; i < chunks.length; i++) {
         chunks[i].primaryB.rotation.z = 0;
       }
+    }
+
+    // Animate Horizon Festival Outpost pennant flags fluttering in the breeze
+    for (let i = 0; i < festivalFlags.length; i++) {
+      const f = festivalFlags[i];
+      f.mesh.rotation.y = f.baseRotY + Math.sin(timeSec * 4.2 + f.phase) * 0.38;
+      f.mesh.rotation.z = Math.cos(timeSec * 2.9 + f.phase) * 0.08;
     }
 
     if (fallingSnow.visible) {
@@ -2329,6 +2569,7 @@ export function buildDriveEnvironment(
     fx.dispose();
     extras.dispose();
     landmarkTempGeos.forEach((g) => g.dispose());
+    landmarkTempTex.forEach((t) => t.dispose());
     disposableGeos.forEach((g) => g.dispose());
     disposableMats.forEach((m) => m.dispose());
   };
@@ -3411,7 +3652,7 @@ export class DriveSimulator {
         : 0;
 
     let camDamp = 6.8;
-    let targetFov = 55 + Math.min(19, (speedKmhExact / 300) * 19); // 55° at rest -> 74° at 300+ km/h
+    let targetFov = 55 + Math.min(20, (speedKmhExact / 300) * 20); // 55° at rest -> 75° at 300+ km/h
 
     if (camMode === 'hood') {
       const hoodDist = isMoto ? 0.25 : spec.dims.length * 0.24;
@@ -3563,7 +3804,19 @@ export class DriveSimulator {
       this.activeDriftPoints = Math.max(0, this.activeDriftPoints - 45 * dt);
     }
 
-    // Update Contact Shadows, Dynamic Emissive Brake/Reverse/Turn Lights, SpotLight Headlights & Skid Marks
+    // Biome-matched gravel/snow/sand debris color for rear-tire kick-up pellets
+    const gravelColorHex =
+      worldEnv.currentEnv === 'alpine_snow'
+        ? 0xe2eef8
+        : worldEnv.currentEnv === 'desert_dunes'
+          ? 0xc88a4b
+          : worldEnv.currentEnv === 'coastal_highway'
+            ? 0xbba47e
+            : onAsphalt
+              ? 0x3b3834
+              : 0x6b5c49;
+
+    // Update Contact Shadows, Dynamic Emissive Brake/Reverse/Turn Lights, SpotLight Headlights & Continuous Ribbon Tire Tracks
     const isBraking = Boolean((input.brakeReverse && forwardVel > -0.2) || input.handbrake);
     const isReversing = forwardVel < -0.25;
     const turnSignal: -1 | 0 | 1 = Math.abs(this.steerAngle) > 0.24 ? (this.steerAngle > 0 ? 1 : -1) : 0;
@@ -3580,6 +3833,8 @@ export class DriveSimulator {
       isNight: envPreset.isNight || weather === 'midnight',
       forceHeadlights: autoHeadlights,
       skidColorHex,
+      onAsphalt,
+      gravelColorHex,
       isBraking,
       isReversing,
       turnSignal,

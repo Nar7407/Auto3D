@@ -306,7 +306,7 @@ export function injectRoadAsphaltShader(
     uTime: { value: 0 },
   };
 
-  mat.customProgramCacheKey = () => 'drive_aaa_road_asphalt_v2';
+  mat.customProgramCacheKey = () => 'drive_aaa_road_asphalt_v3';
   mat.onBeforeCompile = (shader) => {
     shader.uniforms.uBiome = uniforms.uBiome;
     shader.uniforms.uWetness = uniforms.uWetness;
@@ -353,13 +353,19 @@ export function injectRoadAsphaltShader(
         #include <color_fragment>
         vec2 rWp = vRoadWorldPos.xz;
         float rDist = length(cameraPosition - vRoadWorldPos);
-        float rNear = 1.0 - smoothstep(16.0, 180.0, rDist);
+        float rNear = 1.0 - smoothstep(18.0, 195.0, rDist);
 
         // Dual-frequency aggregate & macro asphalt weathering (zero repetitive tiling)
         float wearMacro = aaaFbm(rWp * 0.025);
         float microAgg = aaaNoise(rWp * 1.65) * 0.6 + aaaNoise(rWp * 5.2) * 0.4;
         float puddleNoise = aaaFbm(rWp * 0.055 + vec2(4.2, -3.1));
         float puddleMask = smoothstep(0.46, 0.68, puddleNoise) * clamp(uWetness, 0.0, 1.0);
+
+        // Dark sealed tar crack seams snaking organically across weathered tarmac
+        float crackField = abs(aaaFbm(rWp * 0.21 + vec2(11.3, 4.7)) - 0.5);
+        float crackSub = abs(aaaNoise(rWp * 0.58 - vec2(2.4, 8.1)) - 0.5);
+        float tarCrack = smoothstep(0.022, 0.003, crackField) * smoothstep(0.28, 0.68, wearMacro);
+        tarCrack = max(tarCrack, smoothstep(0.014, 0.002, crackSub) * 0.55) * rNear;
 
         // Darkened rubberized racing lines in both lanes (u ~ 0.28 & 0.72) + braking zone intensification
         float uAcross = vRoadUv.x;
@@ -368,15 +374,37 @@ export function injectRoadAsphaltShader(
         float brakingWave = smoothstep(0.42, 0.82, aaaNoise(vec2(vRoadUv.y * 0.14, 2.5)));
         float rubberGroove = (leftGroove + rightGroove) * (0.45 + 0.55 * brakingWave);
 
-        // Curb-gutter dirt & crevice AO darkening along outer edges where tarmac meets 3D curbs/barriers
-        float edgeDist = abs(uAcross - 0.5) * 2.0; // 0 center -> 1 outer curb
-        float gutterDirt = smoothstep(0.76, 0.96, edgeDist);
+        // Organic feathered gravel/sand/snow shoulder transition along outer road margins
+        float edgeDist = abs(uAcross - 0.5) * 2.0; // 0 center -> 1 outer edge
+        float edgeNoise = aaaFbm(rWp * 0.36 + vec2(3.1, 7.8));
+        float organicEdge = smoothstep(0.76, 0.99, edgeDist + (edgeNoise - 0.5) * 0.19);
+        vec3 shoulderTint = vec3(0.46, 0.43, 0.36); // Race / gravel shoulder
+        if (uBiome > 0.5 && uBiome < 1.5) {
+          shoulderTint = vec3(0.68, 0.60, 0.44); // Coastal sandy grit
+        } else if (uBiome > 1.5 && uBiome < 2.5) {
+          shoulderTint = vec3(0.84, 0.89, 0.95); // Alpine snow shoulder crust
+        } else if (uBiome > 2.5 && uBiome < 3.5) {
+          shoulderTint = vec3(0.78, 0.55, 0.34); // Desert windblown sand drift
+        } else if (uBiome > 3.5) {
+          shoulderTint = vec3(0.14, 0.17, 0.23); // Wet urban concrete curb gutter
+        }
 
-        // Apply subtle aggregate modulation, rubber wear, wet darkening & gutter dirt
+        // Apply aggregate modulation, rubber grooves, dark tar cracks, shoulder blending & wet darkening
         diffuseColor.rgb *= 0.90 + wearMacro * 0.18 + (microAgg - 0.5) * 0.12 * rNear;
         diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * 0.68, rubberGroove * 0.52);
-        diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * vec3(0.72, 0.69, 0.63), gutterDirt * 0.45);
+        diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.035, 0.038, 0.045), tarCrack * 0.82);
+        diffuseColor.rgb = mix(diffuseColor.rgb, shoulderTint, organicEdge * (uBiome > 3.5 ? 0.55 : 0.72));
         diffuseColor.rgb *= mix(1.0, 0.66, puddleMask * 0.72);
+
+        // Reflective glass-bead lane-paint micro-glints along center & shoulder lane stripes
+        float centerStripe = smoothstep(0.035, 0.0, abs(uAcross - 0.5));
+        float edgeStripe = smoothstep(0.028, 0.0, abs(uAcross - 0.085)) + smoothstep(0.028, 0.0, abs(uAcross - 0.915));
+        float paintMask = clamp(centerStripe + edgeStripe, 0.0, 1.0) * smoothstep(0.38, 0.72, dot(diffuseColor.rgb, vec3(0.333)));
+        if (paintMask > 0.05 && rNear > 0.05) {
+          float beadSparkle = pow(aaaNoise(rWp * 9.5 + vec2(cameraPosition.x * 0.08, cameraPosition.z * 0.08)), 6.0);
+          float viewGrazing = 1.0 - clamp(abs(normalize(cameraPosition - vRoadWorldPos).y), 0.0, 1.0);
+          diffuseColor.rgb += vec3(0.95, 0.92, 0.80) * beadSparkle * paintMask * (0.28 + viewGrazing * 0.58) * rNear;
+        }
 
         // Animated raindrop ripple sparkles inside puddles during Rainstorm
         if (uRainIntensity > 0.2 && puddleMask > 0.15 && rNear > 0.05) {
@@ -400,11 +428,17 @@ export function injectRoadAsphaltShader(
         '#include <roughnessmap_fragment>',
         /* glsl */ `
         #include <roughnessmap_fragment>
-        float rPuddleMap = smoothstep(0.46, 0.68, aaaFbm(vRoadWorldPos.xz * 0.055 + vec2(4.2, -3.1)));
+        vec2 rWpR = vRoadWorldPos.xz;
+        float rPuddleMap = smoothstep(0.46, 0.68, aaaFbm(rWpR * 0.055 + vec2(4.2, -3.1)));
         float uA = vRoadUv.x;
         float rGroove = exp(-pow((uA - 0.28) * 11.5, 2.0)) + exp(-pow((uA - 0.72) * 11.5, 2.0));
-        // Dry tarmac 0.78 -> rubberized racing grooves 0.42 -> wet surface puddles 0.14
+        float rTarCrack = smoothstep(0.022, 0.003, abs(aaaFbm(rWpR * 0.21 + vec2(11.3, 4.7)) - 0.5));
+        float rEdgeDist = abs(uA - 0.5) * 2.0;
+        float rOrganicEdge = smoothstep(0.78, 0.99, rEdgeDist + (aaaFbm(rWpR * 0.36 + vec2(3.1, 7.8)) - 0.5) * 0.18);
+        // Dry tarmac 0.78 -> rubberized grooves 0.42 -> shiny tar seams 0.24 -> gravel shoulder 0.94 -> wet puddles 0.14
         float dryRough = mix(0.78, 0.42, clamp(rGroove, 0.0, 1.0) * 0.85);
+        dryRough = mix(dryRough, 0.24, rTarCrack * 0.75);
+        dryRough = mix(dryRough, 0.94, rOrganicEdge * 0.65);
         float wetRough = mix(0.36, 0.14, rPuddleMap);
         roughnessFactor = mix(dryRough, wetRough, clamp(uWetness, 0.0, 1.0));
       `

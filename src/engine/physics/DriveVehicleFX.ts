@@ -136,6 +136,8 @@ export interface DriveVehicleFXState {
   isNight: boolean;
   forceHeadlights?: boolean;
   skidColorHex?: number;
+  onAsphalt?: boolean;
+  gravelColorHex?: number;
   isBraking: boolean;
   isReversing?: boolean;
   turnSignal?: -1 | 0 | 1;
@@ -149,7 +151,39 @@ export interface DriveVehicleFXState {
   getGroundHeight: (wx: number, wz: number) => number;
 }
 
-const MAX_SKID_MARKS = 260;
+const RIBBON_SEGMENTS_PER_WHEEL = 96;
+const GRAVEL_PARTICLE_COUNT = 72;
+
+interface WheelRibbonTrack {
+  mesh: THREE.Mesh;
+  geo: THREE.BufferGeometry;
+  positions: Float32Array;
+  colors: Float32Array;
+  cursor: number;
+  hasPrev: boolean;
+  prevLx: number;
+  prevLy: number;
+  prevLz: number;
+  prevRx: number;
+  prevRy: number;
+  prevRz: number;
+  prevCx: number;
+  prevCz: number;
+}
+
+interface GravelPellet {
+  x: number;
+  y: number;
+  z: number;
+  vx: number;
+  vy: number;
+  vz: number;
+  rx: number;
+  ry: number;
+  life: number;
+  maxLife: number;
+  scale: number;
+}
 
 /**
  * Dynamic Drive Mode vehicle visual effects rig:
@@ -157,7 +191,8 @@ const MAX_SKID_MARKS = 260;
  * - Dynamic emissive brake lights, white reverse backup lights & sequential amber turn signals
  * - Real SpotLight headlight beam + volumetric headlight cones + road light pool
  * - Exhaust backfire flame pops on high-RPM upshifts and Launch Control
- * - Persistent ring-buffered tire skid marks on asphalt/offroad when sliding or hard braking
+ * - Continuous per-wheel ribbon-mesh tire tracks (asphalt rubber + sand/snow/dirt ruts)
+ * - Ballistic rear-tire gravel & dust debris kick-up system
  */
 export class DriveVehicleFX {
   public readonly group = new THREE.Group();
@@ -198,12 +233,18 @@ export class DriveVehicleFX {
   private readonly flameMat: THREE.MeshBasicMaterial;
   private readonly exhaustLight: THREE.PointLight;
 
-  // Ring-buffered tire skid marks
-  private readonly skidInst: THREE.InstancedMesh;
-  private readonly skidMat: THREE.MeshBasicMaterial;
-  private readonly skidDummy = new THREE.Object3D();
-  private skidCursor = 0;
-  private skidCooldown = 0;
+  // Continuous 4-wheel ribbon-mesh tire tracks (rubber marks + off-road snow/sand ruts)
+  private readonly wheelRibbons: WheelRibbonTrack[] = [];
+  private readonly ribbonMat: THREE.MeshBasicMaterial;
+  private readonly tmpTrackColor = new THREE.Color(0x0b0d11);
+
+  // Rear-tire gravel & dust debris kick-up system
+  private readonly gravelInst: THREE.InstancedMesh;
+  private readonly gravelMat: THREE.MeshStandardMaterial;
+  private readonly gravelPellets: GravelPellet[] = [];
+  private readonly gravelDummy = new THREE.Object3D();
+  private gravelCursor = 0;
+  private gravelSpawnAccum = 0;
 
   private readonly disposables: Array<{ dispose: () => void }> = [];
 
@@ -378,44 +419,211 @@ export class DriveVehicleFX {
     this.vehicleRig.add(this.exhaustGroup);
     this.disposables.push(flameGeo, this.flameMat);
 
-    // 5. Speed-Reactive Tire Skid Marks Pool
-    const skidGeo = new THREE.PlaneGeometry(0.34, 1.05);
-    skidGeo.rotateX(-Math.PI / 2);
-    this.skidMat = new THREE.MeshBasicMaterial({
-      color: 0x0b0d11,
+    // 5. Continuous Per-Wheel Ribbon-Mesh Tire Tracks (6 verts = 2 tris per segment)
+    this.ribbonMat = new THREE.MeshBasicMaterial({
+      vertexColors: true,
       transparent: true,
-      opacity: 0.52,
+      opacity: 0.62,
       depthWrite: false,
+      side: THREE.DoubleSide,
       polygonOffset: true,
       polygonOffsetFactor: -3,
     });
-    this.skidInst = new THREE.InstancedMesh(skidGeo, this.skidMat, MAX_SKID_MARKS);
-    this.skidInst.frustumCulled = false;
-    this.skidInst.renderOrder = 2;
+    this.disposables.push(this.ribbonMat);
+
+    for (let w = 0; w < 4; w++) {
+      const vertCount = RIBBON_SEGMENTS_PER_WHEEL * 6;
+      const positions = new Float32Array(vertCount * 3);
+      const colors = new Float32Array(vertCount * 3);
+      const geo = new THREE.BufferGeometry();
+      geo.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+      geo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+      const mesh = new THREE.Mesh(geo, this.ribbonMat);
+      mesh.frustumCulled = false;
+      mesh.renderOrder = 2;
+      this.group.add(mesh);
+      this.disposables.push(geo);
+      this.wheelRibbons.push({
+        mesh,
+        geo,
+        positions,
+        colors,
+        cursor: 0,
+        hasPrev: false,
+        prevLx: 0,
+        prevLy: -999,
+        prevLz: 0,
+        prevRx: 0,
+        prevRy: -999,
+        prevRz: 0,
+        prevCx: 0,
+        prevCz: 0,
+      });
+    }
+
+    // 6. Rear-Tire Ballistic Gravel & Dust Debris Kick-Up System
+    const gravelGeo = new THREE.DodecahedronGeometry(0.065, 0);
+    this.gravelMat = new THREE.MeshStandardMaterial({
+      color: 0x9c8668,
+      roughness: 0.92,
+      metalness: 0.04,
+    });
+    this.gravelInst = new THREE.InstancedMesh(gravelGeo, this.gravelMat, GRAVEL_PARTICLE_COUNT);
+    this.gravelInst.frustumCulled = false;
+    for (let i = 0; i < GRAVEL_PARTICLE_COUNT; i++) {
+      this.gravelPellets.push({
+        x: 0,
+        y: -999,
+        z: 0,
+        vx: 0,
+        vy: 0,
+        vz: 0,
+        rx: 0,
+        ry: 0,
+        life: 0,
+        maxLife: 0.5,
+        scale: 1,
+      });
+    }
+    this.group.add(this.gravelInst);
+    this.disposables.push(gravelGeo, this.gravelMat);
+
     this.clearSkidMarks();
-    this.group.add(this.skidInst);
-    this.disposables.push(skidGeo, this.skidMat);
   }
 
   public clearSkidMarks(): void {
-    this.skidDummy.position.set(0, -999, 0);
-    this.skidDummy.scale.set(0.001, 0.001, 0.001);
-    this.skidDummy.updateMatrix();
-    for (let i = 0; i < MAX_SKID_MARKS; i++) {
-      this.skidInst.setMatrixAt(i, this.skidDummy.matrix);
+    for (let w = 0; w < this.wheelRibbons.length; w++) {
+      const rb = this.wheelRibbons[w];
+      rb.positions.fill(-999);
+      rb.colors.fill(0);
+      rb.cursor = 0;
+      rb.hasPrev = false;
+      (rb.geo.attributes.position as THREE.BufferAttribute).needsUpdate = true;
+      (rb.geo.attributes.color as THREE.BufferAttribute).needsUpdate = true;
     }
-    this.skidInst.instanceMatrix.needsUpdate = true;
-    this.skidCursor = 0;
+
+    this.gravelDummy.position.set(0, -999, 0);
+    this.gravelDummy.scale.set(0.001, 0.001, 0.001);
+    this.gravelDummy.updateMatrix();
+    for (let i = 0; i < GRAVEL_PARTICLE_COUNT; i++) {
+      this.gravelPellets[i].life = 0;
+      this.gravelInst.setMatrixAt(i, this.gravelDummy.matrix);
+    }
+    this.gravelInst.instanceMatrix.needsUpdate = true;
   }
 
-  private stampSkidMark(wx: number, wy: number, wz: number, heading: number, widthScale: number): void {
-    this.skidDummy.position.set(wx, wy + 0.048, wz);
-    this.skidDummy.rotation.set(0, heading, 0);
-    this.skidDummy.scale.set(widthScale, 1, 1.0 + Math.random() * 0.25);
-    this.skidDummy.updateMatrix();
-    this.skidInst.setMatrixAt(this.skidCursor, this.skidDummy.matrix);
-    this.skidCursor = (this.skidCursor + 1) % MAX_SKID_MARKS;
-    this.skidInst.instanceMatrix.needsUpdate = true;
+  private pushRibbonSegment(
+    rb: WheelRibbonTrack,
+    wx: number,
+    wy: number,
+    wz: number,
+    rightX: number,
+    rightZ: number,
+    halfWidth: number,
+    colorHex: number
+  ): void {
+    const lx = wx - rightX * halfWidth;
+    const lz = wz - rightZ * halfWidth;
+    const rx = wx + rightX * halfWidth;
+    const rz = wz + rightZ * halfWidth;
+    const yOff = wy + 0.052;
+
+    if (!rb.hasPrev) {
+      rb.hasPrev = true;
+      rb.prevLx = lx;
+      rb.prevLy = yOff;
+      rb.prevLz = lz;
+      rb.prevRx = rx;
+      rb.prevRy = yOff;
+      rb.prevRz = rz;
+      rb.prevCx = wx;
+      rb.prevCz = wz;
+      return;
+    }
+
+    const dist = Math.hypot(wx - rb.prevCx, wz - rb.prevCz);
+    if (dist < 0.24) return;
+    if (dist > 6.5) {
+      // Teleport / reset break — restart strip cleanly without stretching across map
+      rb.prevLx = lx;
+      rb.prevLy = yOff;
+      rb.prevLz = lz;
+      rb.prevRx = rx;
+      rb.prevRy = yOff;
+      rb.prevRz = rz;
+      rb.prevCx = wx;
+      rb.prevCz = wz;
+      return;
+    }
+
+    const base = rb.cursor * 18; // 6 vertices * 3 floats
+    const p = rb.positions;
+    // Triangle 1: prevL -> prevR -> curR
+    p[base] = rb.prevLx;
+    p[base + 1] = rb.prevLy;
+    p[base + 2] = rb.prevLz;
+    p[base + 3] = rb.prevRx;
+    p[base + 4] = rb.prevRy;
+    p[base + 5] = rb.prevRz;
+    p[base + 6] = rx;
+    p[base + 7] = yOff;
+    p[base + 8] = rz;
+    // Triangle 2: prevL -> curR -> curL
+    p[base + 9] = rb.prevLx;
+    p[base + 10] = rb.prevLy;
+    p[base + 11] = rb.prevLz;
+    p[base + 12] = rx;
+    p[base + 13] = yOff;
+    p[base + 14] = rz;
+    p[base + 15] = lx;
+    p[base + 16] = yOff;
+    p[base + 17] = lz;
+
+    this.tmpTrackColor.setHex(colorHex);
+    const c = rb.colors;
+    for (let k = 0; k < 6; k++) {
+      c[base + k * 3] = this.tmpTrackColor.r;
+      c[base + k * 3 + 1] = this.tmpTrackColor.g;
+      c[base + k * 3 + 2] = this.tmpTrackColor.b;
+    }
+
+    rb.prevLx = lx;
+    rb.prevLy = yOff;
+    rb.prevLz = lz;
+    rb.prevRx = rx;
+    rb.prevRy = yOff;
+    rb.prevRz = rz;
+    rb.prevCx = wx;
+    rb.prevCz = wz;
+
+    rb.cursor = (rb.cursor + 1) % RIBBON_SEGMENTS_PER_WHEEL;
+    (rb.geo.attributes.position as THREE.BufferAttribute).needsUpdate = true;
+    (rb.geo.attributes.color as THREE.BufferAttribute).needsUpdate = true;
+  }
+
+  private spawnGravelPellet(
+    wx: number,
+    wy: number,
+    wz: number,
+    sinH: number,
+    cosH: number,
+    speedMs: number
+  ): void {
+    const pel = this.gravelPellets[this.gravelCursor];
+    this.gravelCursor = (this.gravelCursor + 1) % GRAVEL_PARTICLE_COUNT;
+    const ejectSpeed = Math.min(18, Math.max(4.5, Math.abs(speedMs) * 0.42)) * (0.7 + Math.random() * 0.6);
+    const spread = (Math.random() - 0.5) * 3.8;
+    pel.x = wx + (Math.random() - 0.5) * 0.24;
+    pel.y = wy + 0.14;
+    pel.z = wz + (Math.random() - 0.5) * 0.24;
+    pel.vx = -sinH * ejectSpeed + cosH * spread;
+    pel.vy = 2.4 + Math.random() * 3.6 + Math.min(2.5, Math.abs(speedMs) * 0.06);
+    pel.vz = -cosH * ejectSpeed - sinH * spread;
+    pel.rx = Math.random() * Math.PI;
+    pel.ry = Math.random() * Math.PI;
+    pel.maxLife = 0.42 + Math.random() * 0.36;
+    pel.life = pel.maxLife;
+    pel.scale = 0.65 + Math.random() * 1.15;
   }
 
   public update(state: DriveVehicleFXState): void {
@@ -430,7 +638,9 @@ export class DriveVehicleFX {
       roll,
       isNight,
       forceHeadlights,
-      skidColorHex,
+      skidColorHex = 0x0b0d11,
+      onAsphalt = true,
+      gravelColorHex,
       isBraking,
       isReversing = false,
       turnSignal = 0,
@@ -443,8 +653,10 @@ export class DriveVehicleFX {
       getGroundHeight,
     } = state;
     const headlightsOn = isNight || Boolean(forceHeadlights);
-    if (typeof skidColorHex === 'number') {
-      this.skidMat.color.setHex(skidColorHex);
+    if (typeof gravelColorHex === 'number') {
+      this.gravelMat.color.setHex(gravelColorHex);
+    } else if (typeof skidColorHex === 'number') {
+      this.gravelMat.color.setHex(onAsphalt ? 0x4b463f : skidColorHex);
     }
 
     const dims = vehicle.spec.dims;
@@ -612,18 +824,88 @@ export class DriveVehicleFX {
       this.exhaustLight.intensity = 0;
     }
 
-    // 5. Speed-Reactive Tire Skid Marks
-    this.skidCooldown -= dt;
-    const hardBraking = isBraking && Math.abs(forwardSpeedMs) > 10.5;
-    if ((isSliding || hardBraking) && heightAboveRoad < 0.16 && Math.abs(forwardSpeedMs) > 3.5 && this.skidCooldown <= 0) {
-      this.skidCooldown = 0.028;
-      for (const wc of wheelCoords) {
-        if (!hardBraking && wc.front && !isMoto) continue;
+    // 5. Continuous Per-Wheel Ribbon-Mesh Tire Tracks (asphalt rubber + off-road sand/snow/dirt ruts)
+    const hardBraking = isBraking && Math.abs(forwardSpeedMs) > 9.5;
+    const offroadRuts = !onAsphalt && Math.abs(forwardSpeedMs) > 3.2;
+    const trackGrounded = heightAboveRoad < 0.18 && Math.abs(forwardSpeedMs) > 2.8;
+    const trackHalfW = isMoto ? 0.11 : onAsphalt ? 0.165 : 0.21;
+
+    for (let i = 0; i < 4; i++) {
+      const rb = this.wheelRibbons[i];
+      if (i >= wheelCoords.length) {
+        rb.hasPrev = false;
+        continue;
+      }
+      const wc = wheelCoords[i];
+      const shouldDraw =
+        trackGrounded &&
+        (offroadRuts || hardBraking || (isSliding && (!wc.front || isMoto)));
+
+      if (shouldDraw) {
         const wx = x + wc.lx * cosH + wc.lz * sinH;
         const wz = z - wc.lx * sinH + wc.lz * cosH;
         const wy = getGroundHeight(wx, wz);
-        this.stampSkidMark(wx, wy, wz, heading, isMoto ? 0.65 : 1.0);
+        this.pushRibbonSegment(rb, wx, wy, wz, cosH, -sinH, trackHalfW, skidColorHex);
+      } else {
+        rb.hasPrev = false;
       }
+    }
+
+    // 6. Rear-Tire Ballistic Gravel / Snow / Sand Debris Kick-Up
+    const kickIntensity =
+      heightAboveRoad < 0.22 && Math.abs(forwardSpeedMs) > 6.0
+        ? !onAsphalt
+          ? isSliding
+            ? 2.2
+            : 1.25
+          : isSliding
+            ? 0.9
+            : 0
+        : 0;
+    if (kickIntensity > 0) {
+      this.gravelSpawnAccum += dt * 36 * kickIntensity;
+      while (this.gravelSpawnAccum >= 1.0) {
+        this.gravelSpawnAccum -= 1.0;
+        for (let i = 0; i < wheelCoords.length; i++) {
+          const wc = wheelCoords[i];
+          if (wc.front && !isMoto) continue;
+          const wx = x + wc.lx * cosH + wc.lz * sinH;
+          const wz = z - wc.lx * sinH + wc.lz * cosH;
+          const wy = getGroundHeight(wx, wz);
+          this.spawnGravelPellet(wx, wy, wz, sinH, cosH, forwardSpeedMs);
+        }
+      }
+    }
+
+    let anyGravelAlive = false;
+    for (let i = 0; i < GRAVEL_PARTICLE_COUNT; i++) {
+      const pel = this.gravelPellets[i];
+      if (pel.life > 0) {
+        pel.life -= dt;
+        pel.vy -= 14.5 * dt;
+        pel.x += pel.vx * dt;
+        pel.y += pel.vy * dt;
+        pel.z += pel.vz * dt;
+        pel.rx += 7.5 * dt;
+        pel.ry += 5.2 * dt;
+        const fade = Math.max(0, pel.life / pel.maxLife);
+        this.gravelDummy.position.set(pel.x, pel.y, pel.z);
+        this.gravelDummy.rotation.set(pel.rx, pel.ry, 0);
+        this.gravelDummy.scale.setScalar(pel.scale * (0.4 + fade * 0.6));
+        this.gravelDummy.updateMatrix();
+        this.gravelInst.setMatrixAt(i, this.gravelDummy.matrix);
+        anyGravelAlive = true;
+      } else if (pel.y > -500) {
+        pel.y = -999;
+        this.gravelDummy.position.set(0, -999, 0);
+        this.gravelDummy.scale.set(0.001, 0.001, 0.001);
+        this.gravelDummy.updateMatrix();
+        this.gravelInst.setMatrixAt(i, this.gravelDummy.matrix);
+        anyGravelAlive = true;
+      }
+    }
+    if (anyGravelAlive) {
+      this.gravelInst.instanceMatrix.needsUpdate = true;
     }
   }
 
