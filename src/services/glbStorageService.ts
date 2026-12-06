@@ -1,4 +1,14 @@
 import type { CreatorCredit, GlbVariant, GlbVariantSource, VehicleSpec } from '../types/vehicle';
+import { isDesktop, type NativeVaultModel } from './desktopBridge';
+import {
+  clearVault,
+  deleteVaultModel,
+  listVaultModels,
+  readVaultBlob,
+  renameVaultModel,
+  uploadVaultBlob,
+  assignVaultVehicle,
+} from './desktopVault';
 
 const DB_NAME = 'Auto3D_GLB_Store';
 const DB_VERSION = 2;
@@ -183,6 +193,45 @@ function recordToVariant(rec: StoredGlbRecord): { vehicleId: string; variant: Gl
   };
 }
 
+function nativeRecordToVariant(model: NativeVaultModel): GlbVariant {
+  return {
+    id: model.variantId,
+    label: model.label,
+    sourceType: (model.source as GlbVariantSource) || 'upload',
+    blobKey: model.id,
+    fileName: model.fileName,
+    fileSizeMb: Number((model.sizeBytes / (1024 * 1024)).toFixed(2)),
+    addedAt: Date.parse(model.createdAt) || Date.now(),
+    modelUrl: model.url,
+  };
+}
+
+async function nativeModelToRecord(model: NativeVaultModel): Promise<StoredGlbRecord> {
+  return {
+    id: model.id,
+    vehicleId: model.vehicleId,
+    variantId: model.variantId,
+    label: model.label,
+    sourceType: (model.source as GlbVariantSource) || 'upload',
+    blob: await readVaultBlob(model.url),
+    fileName: model.fileName,
+    sizeBytes: model.sizeBytes,
+    updatedAt: Date.parse(model.createdAt) || Date.now(),
+  };
+}
+
+async function getVaultRecord(key: string): Promise<StoredGlbRecord | null> {
+  const models = (await listVaultModels()).sort(
+    (a, b) => (Date.parse(a.createdAt) || 0) - (Date.parse(b.createdAt) || 0)
+  );
+  const match =
+    models.find((model) => model.id === key) ||
+    (key.includes('::') ? undefined : models.find((model) => model.variantId === key)) ||
+    (key.includes('::') ? undefined : models.find((model) => model.vehicleId === key));
+
+  return match ? nativeModelToRecord(match) : null;
+}
+
 function openDb(): Promise<IDBDatabase> {
   return new Promise((resolve, reject) => {
     if (typeof indexedDB === 'undefined') {
@@ -221,7 +270,6 @@ export async function addGlbVariant(
     creatorCredit?: CreatorCredit;
   }
 ): Promise<GlbVariant> {
-  const db = await openDb();
   const variantId = generateVariantId();
   const blobKey = makeVariantBlobKey(vehicleId, variantId);
   const fileName = opts?.fileName || `${vehicleId}.glb`;
@@ -230,6 +278,24 @@ export async function addGlbVariant(
       ? opts.label.trim().slice(0, 32)
       : autoLabelFromFilename(fileName, opts?.vehicle, opts?.existingCount ?? 0);
   const now = Date.now();
+
+  if (isDesktop) {
+    const tagged = (blob as Blob & { __auto3dNative?: NativeVaultModel }).__auto3dNative;
+    if (tagged) {
+      let model = tagged;
+      if (tagged.vehicleId !== vehicleId) {
+        model = (await assignVaultVehicle(tagged.id, vehicleId).catch(() => null)) || tagged;
+      }
+      if (model.label !== label) {
+        model = (await renameVaultModel(model.id, label).catch(() => null)) || model;
+      }
+      return nativeRecordToVariant(model);
+    }
+    const saved = await uploadVaultBlob(vehicleId, blob, fileName, label, opts?.sourceType || 'upload');
+    return nativeRecordToVariant(saved);
+  }
+
+  const db = await openDb();
 
   const record: StoredGlbRecord = {
     id: blobKey,
@@ -274,6 +340,14 @@ export async function saveGlbBlob(
 }
 
 export async function getGlbRecord(blobKeyOrVehicleId: string): Promise<StoredGlbRecord | null> {
+  if (isDesktop) {
+    try {
+      return await getVaultRecord(blobKeyOrVehicleId);
+    } catch {
+      return null;
+    }
+  }
+
   try {
     const db = await openDb();
     const rec = await new Promise<StoredGlbRecord | null>((resolve, reject) => {
@@ -292,6 +366,10 @@ export async function getGlbRecord(blobKeyOrVehicleId: string): Promise<StoredGl
 export async function renameGlbVariant(blobKey: string, newLabel: string): Promise<GlbVariant | null> {
   const clean = newLabel.trim().slice(0, 32);
   if (!clean) return null;
+  if (isDesktop) {
+    const updated = await renameVaultModel(blobKey, clean).catch(() => null);
+    return updated ? nativeRecordToVariant(updated) : null;
+  }
   try {
     const db = await openDb();
     const updated = await new Promise<StoredGlbRecord | null>((resolve, reject) => {
@@ -320,6 +398,7 @@ export async function renameGlbVariant(blobKey: string, newLabel: string): Promi
 
 export async function updateGlbVariantPolyCount(blobKey: string, polyCount: number): Promise<void> {
   if (!blobKey || !Number.isFinite(polyCount) || polyCount <= 0) return;
+  if (isDesktop) return;
   try {
     const db = await openDb();
     await new Promise<void>((resolve, reject) => {
@@ -343,6 +422,10 @@ export async function updateGlbVariantPolyCount(blobKey: string, polyCount: numb
 }
 
 export async function deleteGlbVariant(blobKey: string): Promise<void> {
+  if (isDesktop) {
+    await deleteVaultModel(blobKey).catch(() => false);
+    return;
+  }
   try {
     const db = await openDb();
     await new Promise<void>((resolve, reject) => {
@@ -358,6 +441,13 @@ export async function deleteGlbVariant(blobKey: string): Promise<void> {
 }
 
 export async function clearVehicleGlbVariants(vehicleId: string): Promise<void> {
+  if (isDesktop) {
+    const models = await listVaultModels().catch(() => [] as NativeVaultModel[]);
+    for (const model of models.filter((m) => m.vehicleId === vehicleId)) {
+      await deleteVaultModel(model.id).catch(() => false);
+    }
+    return;
+  }
   try {
     const db = await openDb();
     await new Promise<void>((resolve, reject) => {
@@ -397,6 +487,10 @@ export async function deleteGlbBlob(vehicleIdOrKey: string): Promise<void> {
 }
 
 export async function clearAllGlbBlobs(): Promise<void> {
+  if (isDesktop) {
+    await clearVault().catch(() => false);
+    return;
+  }
   try {
     const db = await openDb();
     await new Promise<void>((resolve, reject) => {
@@ -415,6 +509,22 @@ export async function clearAllGlbBlobs(): Promise<void> {
  * Lists all persisted `.glb` variants grouped by `vehicleId` (sorted oldest-first so Variant 1..N order stays stable).
  */
 export async function listGlbVariantsByVehicle(): Promise<Record<string, GlbVariant[]>> {
+  if (isDesktop) {
+    try {
+      const models = await listVaultModels();
+      const grouped: Record<string, GlbVariant[]> = {};
+      for (const model of models) {
+        (grouped[model.vehicleId] ||= []).push(nativeRecordToVariant(model));
+      }
+      for (const variants of Object.values(grouped)) {
+        variants.sort((a, b) => a.addedAt - b.addedAt);
+      }
+      return grouped;
+    } catch {
+      return {};
+    }
+  }
+
   try {
     const db = await openDb();
     const grouped: Record<string, GlbVariant[]> = {};
@@ -482,6 +592,17 @@ export async function isValidGltfBlob(blob: Blob): Promise<boolean> {
 }
 
 async function getFirstStoredRecordForVehicle(vehicleId: string): Promise<StoredGlbRecord | null> {
+  if (isDesktop) {
+    try {
+      const models = (await listVaultModels())
+        .filter((model) => model.vehicleId === vehicleId)
+        .sort((a, b) => (Date.parse(a.createdAt) || 0) - (Date.parse(b.createdAt) || 0));
+      return models[0] ? nativeModelToRecord(models[0]) : null;
+    } catch {
+      return null;
+    }
+  }
+
   try {
     const db = await openDb();
     const matches: StoredGlbRecord[] = [];

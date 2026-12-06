@@ -2618,6 +2618,10 @@ export class DriveSimulator {
   private distanceMeters = 0;
   private wasOnRamp = false;
   private lastGearNum = 0;
+  private manualGear: number | null = null;
+  private prevGearUp = false;
+  private prevGearDown = false;
+  private gearCount = 7;
   private prevThrottle = 0;
   private upshiftPopTimer = 0;
   private prevForwardVel = 0;
@@ -2950,6 +2954,9 @@ export class DriveSimulator {
     this.distanceMeters = 0;
     this.wasOnRamp = false;
     this.lastGearNum = 0;
+    this.manualGear = null;
+    this.prevGearUp = false;
+    this.prevGearDown = false;
     this.prevThrottle = 0;
     this.upshiftPopTimer = 0;
     this.prevForwardVel = 0;
@@ -3042,9 +3049,28 @@ export class DriveSimulator {
     const isRWD = !isAWD && !isFWD;
     const tcOn = opts.tractionControl && driveMode !== 'track';
 
-    const throttle = input.throttle ? 1 : 0;
-    const reverseIn = input.brakeReverse ? 1 : 0;
-    const steerIn = (input.left ? 1 : 0) - (input.right ? 1 : 0);
+    const throttleAxis = THREE.MathUtils.clamp(
+      Math.max(input.throttle ? 1 : 0, input.throttleAxis ?? 0),
+      0,
+      1
+    );
+    let throttle = throttleAxis;
+    const brakeInput = THREE.MathUtils.clamp(
+      Math.max(input.brakeReverse ? 1 : 0, input.brakeAxis ?? 0),
+      0,
+      1
+    );
+    const reverseIn = brakeInput > 0.05 ? 1 : 0;
+    const steerIn = THREE.MathUtils.clamp(
+      (input.left ? 1 : 0) - (input.right ? 1 : 0) + (input.steerAxis ?? 0),
+      -1,
+      1
+    );
+    const handbrake = Boolean(input.handbrake || input.nativeHandbrake);
+    // Manual gearbox over-rev protection: cut drive torque at the limiter.
+    if (this.manualGear !== null && this.rpmNorm > 0.975) {
+      throttle = 0;
+    }
 
     const hw = getHighwayInfo(this.x, this.z);
     const isOffroad =
@@ -3098,7 +3124,7 @@ export class DriveSimulator {
       !isCurrentlyAirborne &&
       Math.abs(forwardVel) < 1.2 &&
       throttle > 0 &&
-      (reverseIn > 0 || input.handbrake);
+      (reverseIn > 0 || handbrake);
     if (launchControlActive) {
       this.launchControlArmed = true;
       forwardVel = 0;
@@ -3106,7 +3132,7 @@ export class DriveSimulator {
       if (!isEV && Math.random() < 0.16) {
         this.upshiftPopTimer = 0.16;
       }
-    } else if (this.launchControlArmed && throttle > 0 && reverseIn === 0 && !input.handbrake) {
+    } else if (this.launchControlArmed && throttle > 0 && reverseIn === 0 && !handbrake) {
       // Launch cleanly on brake release!
       this.launchControlArmed = false;
       this.launchBoostTimer = 1.85;
@@ -3132,7 +3158,7 @@ export class DriveSimulator {
     );
     const rearThrottleLoad = isRWD && throttle > 0 ? (driveMode === 'track' ? 0.34 : tcOn ? 0.08 : 0.24) : 0;
     const rearGrip = THREE.MathUtils.clamp(
-      surfaceGrip * (1.0 - rearThrottleLoad) * (input.handbrake ? 0.42 : 1.0),
+      surfaceGrip * (1.0 - rearThrottleLoad) * (handbrake ? 0.42 : 1.0),
       0.32,
       1.65
     );
@@ -3147,19 +3173,25 @@ export class DriveSimulator {
       forwardVel > 8.5 &&
       eff.hp > 240;
 
+    // Manual mode only: keep the tuned automatic acceleration untouched.
+    const manualTorqueMul =
+      this.manualGear === null
+        ? 1
+        : 0.78 + 0.22 * Math.sin(Math.PI * THREE.MathUtils.clamp(this.rpmNorm, 0.05, 0.99));
+
     if (!isCurrentlyAirborne && !launchControlActive) {
-      if (throttle) {
+      if (throttle > 0) {
         const tcScale = tcOn && Math.abs(lateralVel) > 2.2 ? 0.80 : 1.0;
-        forwardVel += accelRate * surfaceGrip * tcScale * launchMultiplier * dt;
-      } else if (reverseIn) {
+        forwardVel += accelRate * surfaceGrip * tcScale * launchMultiplier * throttle * manualTorqueMul * dt;
+      } else if (brakeInput > 0.05) {
         if (forwardVel > 0.8) {
-          forwardVel = Math.max(0, forwardVel - 34.5 * surfaceGrip * modeBrakeScale * dt);
+          forwardVel = Math.max(0, forwardVel - 34.5 * surfaceGrip * modeBrakeScale * brakeInput * dt);
         } else {
-          forwardVel = Math.max(-14.5, forwardVel - 11.5 * dt);
+          forwardVel = Math.max(-14.5, forwardVel - 11.5 * brakeInput * dt);
         }
       } else {
         const extraGravelDrag = inGravelTrap ? 7.5 : 0;
-        const rollDrag = (input.handbrake ? 22.0 : (onAsphalt ? 2.2 : 4.2) + extraGravelDrag) * dt;
+        const rollDrag = (handbrake ? 22.0 : (onAsphalt ? 2.2 : 4.2) + extraGravelDrag) * dt;
         if (Math.abs(forwardVel) <= rollDrag) forwardVel = 0;
         else forwardVel -= Math.sign(forwardVel) * rollDrag;
       }
@@ -3168,7 +3200,7 @@ export class DriveSimulator {
         forwardVel = Math.max(8.0, forwardVel - 6.8 * dt);
       }
 
-      if (input.handbrake && forwardVel > 0) {
+      if (handbrake && forwardVel > 0) {
         forwardVel = Math.max(0, forwardVel - 15.5 * dt);
       }
     }
@@ -3177,7 +3209,7 @@ export class DriveSimulator {
     forwardVel = THREE.MathUtils.clamp(forwardVel, -15, topSpeedMs);
 
     const speedNorm = Math.min(1, Math.abs(forwardVel) / 52);
-    const maxSteer = isMoto ? 0.45 : input.handbrake || rwdPowerOversteer ? 0.60 : 0.46;
+    const maxSteer = isMoto ? 0.45 : handbrake || rwdPowerOversteer ? 0.60 : 0.46;
     // FWD/AWD understeer naturally softens turn-in when entering hot corners above frontGrip limit
     const understeerFactor =
       !isMoto && (isFWD || isAWD) && Math.abs(forwardVel) > 22 && throttle > 0
@@ -3188,7 +3220,7 @@ export class DriveSimulator {
 
     const turnDir = forwardVel >= 0 ? 1 : -1;
     const wheelbase = Math.max(1.3, spec.dims.wheelbase);
-    const driftingInput = (input.handbrake || rwdPowerOversteer) && !isMoto;
+    const driftingInput = (handbrake || rwdPowerOversteer) && !isMoto;
     const oversteerBoost =
       driftingInput ? (driveMode === 'track' ? 1.52 : 1.40) : onFrozenLake ? 1.18 : 1.0 + Math.max(0, frontGrip - rearGrip) * 0.25;
     const steerScale = isCurrentlyAirborne ? 0.12 : 1.0;
@@ -3208,7 +3240,7 @@ export class DriveSimulator {
           : (onAsphalt ? 10.2 : isOffroad ? 7.4 : 5.6) * rearGrip * modeTcTightness;
       lateralVel = THREE.MathUtils.damp(lateralVel, 0, lateralGripRate, dt);
       if (driftingInput && Math.abs(forwardVel) > 5.0 && Math.abs(steerIn) > 0) {
-        const kick = input.handbrake ? 0.44 : driveMode === 'track' ? 0.36 : 0.28;
+        const kick = handbrake ? 0.44 : driveMode === 'track' ? 0.36 : 0.28;
         lateralVel += -steerIn * Math.abs(forwardVel) * kick * dt;
       }
       if (Math.abs(lateralVel) > 1.8 && Math.sign(steerIn) === Math.sign(lateralVel)) {
@@ -3403,7 +3435,7 @@ export class DriveSimulator {
       !isCurrentlyAirborne &&
       (this.driftAngleDeg > 9.5 ||
         Math.abs(lateralVel) > 2.2 ||
-        (input.handbrake && Math.abs(forwardVel) > 4.0));
+        (handbrake && Math.abs(forwardVel) > 4.0));
 
     if (wNodes.length > 0) {
       for (let i = 0; i < wNodes.length; i++) {
@@ -3717,6 +3749,40 @@ export class DriveSimulator {
     }
 
     // Multi-Gear Transmission (6/7/8-speed progressive ratios + redline bounce!)
+    const gearThresholds = isMoto
+      ? [0.22, 0.39, 0.56, 0.72, 0.87, 1.0] // 6-speed moto
+      : spec.subVariant === 'f1' || spec.category === 'hypercar'
+        ? [0.16, 0.28, 0.41, 0.54, 0.67, 0.79, 0.90, 1.0] // 8-speed race/hypercar
+        : [0.18, 0.32, 0.47, 0.62, 0.76, 0.89, 1.0]; // 7-speed performance
+    this.gearCount = gearThresholds.length;
+    const ratio = Math.min(0.999, speedKmhExact / Math.max(90, topSpeedKmh));
+
+    let autoGear = gearThresholds.length;
+    let autoLow = 0;
+    let autoHigh = 1;
+    for (let i = 0; i < gearThresholds.length; i++) {
+      if (ratio <= gearThresholds[i]) {
+        autoGear = i + 1;
+        autoLow = i === 0 ? 0 : gearThresholds[i - 1] * 0.74;
+        autoHigh = gearThresholds[i];
+        break;
+      }
+    }
+
+    // Sequential manual gearbox: first shift captures the current auto gear.
+    const shiftUp = Boolean(input.gearUp) && !this.prevGearUp;
+    const shiftDown = Boolean(input.gearDown) && !this.prevGearDown;
+    this.prevGearUp = Boolean(input.gearUp);
+    this.prevGearDown = Boolean(input.gearDown);
+    if (!isEV && (shiftUp || shiftDown)) {
+      const seed = this.manualGear ?? Math.max(1, autoGear);
+      this.manualGear = THREE.MathUtils.clamp(
+        seed + (shiftUp ? 1 : -1),
+        1,
+        gearThresholds.length
+      );
+    }
+
     let gear = 'N';
     let gearNum = 0;
     let targetRpm = 0.12;
@@ -3730,27 +3796,13 @@ export class DriveSimulator {
         gearNum = 1;
         targetRpm = Math.min(1.0, 0.14 + (speedKmhExact / topSpeedKmh) * 0.86);
       } else {
-        const gearThresholds = isMoto
-          ? [0.22, 0.39, 0.56, 0.72, 0.87, 1.0] // 6-speed moto
-          : spec.subVariant === 'f1' || spec.category === 'hypercar'
-            ? [0.16, 0.28, 0.41, 0.54, 0.67, 0.79, 0.90, 1.0] // 8-speed race/hypercar
-            : [0.18, 0.32, 0.47, 0.62, 0.76, 0.89, 1.0]; // 7-speed performance
-        const ratio = Math.min(0.999, speedKmhExact / Math.max(90, topSpeedKmh));
-        let g = gearThresholds.length;
-        let low = 0;
-        let high = 1;
-        for (let i = 0; i < gearThresholds.length; i++) {
-          if (ratio <= gearThresholds[i]) {
-            g = i + 1;
-            low = i === 0 ? 0 : gearThresholds[i - 1] * 0.74;
-            high = gearThresholds[i];
-            break;
-          }
-        }
+        const g = this.manualGear ?? autoGear;
+        const low = g === 1 ? 0 : gearThresholds[g - 2] * 0.74;
+        const high = gearThresholds[g - 1];
         gear = String(g);
         gearNum = g;
         const frac = THREE.MathUtils.clamp((ratio - low) / Math.max(0.05, high - low), 0, 1);
-        targetRpm = THREE.MathUtils.clamp(0.24 + frac * 0.72 + (throttle ? 0.06 : -0.05), 0.14, 0.995);
+        targetRpm = THREE.MathUtils.clamp(0.24 + frac * 0.72 + (throttle > 0 ? 0.06 : -0.05), 0.14, 0.995);
         // Rev-limiter bounce near redline
         if (targetRpm > 0.96 && throttle > 0) {
           targetRpm = 0.94 + Math.abs(Math.sin((opts.timeSec ?? this.elapsedSeconds) * 42)) * 0.055;
@@ -3760,7 +3812,7 @@ export class DriveSimulator {
       gear = 'LC';
       gearNum = 1;
       targetRpm = 0.64 + Math.abs(Math.sin((opts.timeSec ?? this.elapsedSeconds) * 34)) * 0.14;
-    } else if (throttle) {
+    } else if (throttle > 0) {
       targetRpm = 0.45;
     }
 
@@ -3768,7 +3820,7 @@ export class DriveSimulator {
     if (!isEV) {
       const upshifted = gearNum > this.lastGearNum && this.lastGearNum >= 1 && this.rpmNorm > 0.68;
       const throttleLiftPop =
-        this.prevThrottle === 1 && throttle === 0 && this.rpmNorm > 0.72 && speedKmhExact > 55;
+        this.prevThrottle > 0.6 && throttle < 0.1 && this.rpmNorm > 0.72 && speedKmhExact > 55;
       if (upshifted || throttleLiftPop) {
         this.upshiftPopTimer = 0.24;
         if (upshifted) this.playTurboWhoosh(opts.audioEnabled);
@@ -3817,7 +3869,7 @@ export class DriveSimulator {
               : 0x6b5c49;
 
     // Update Contact Shadows, Dynamic Emissive Brake/Reverse/Turn Lights, SpotLight Headlights & Continuous Ribbon Tire Tracks
-    const isBraking = Boolean((input.brakeReverse && forwardVel > -0.2) || input.handbrake);
+    const isBraking = Boolean((brakeInput > 0.05 && forwardVel > -0.2) || handbrake);
     const isReversing = forwardVel < -0.25;
     const turnSignal: -1 | 0 | 1 = Math.abs(this.steerAngle) > 0.24 ? (this.steerAngle > 0 ? 1 : -1) : 0;
     const autoHeadlights = envVis.isDarkHeadlights || inTunnel;
@@ -3933,6 +3985,7 @@ export class DriveSimulator {
       inDriftZone: extrasRes.inDriftZone,
       propsKnocked: worldEnv.extras.getPropsKnockedCount(),
       downforceKg,
+      shiftPulse: Math.min(1, this.upshiftPopTimer / 0.24),
     };
   }
 }

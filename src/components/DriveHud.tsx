@@ -31,8 +31,8 @@ import {
   SPAWN_SPUR_Z_MIN,
 } from '../engine/physics/DriveSimulator';
 import type {
+  DigitalDriveControlKey,
   DriveCameraMode,
-  DriveControlsInput,
   DriveEnvironmentId,
   DriveModeId,
   DriveTelemetry,
@@ -62,7 +62,7 @@ interface DriveHudProps {
   onToggleShineMode: () => void;
   onReset: () => void;
   onReturnShowroom: () => void;
-  onTouchControl: (key: keyof DriveControlsInput, active: boolean) => void;
+  onTouchControl: (key: DigitalDriveControlKey, active: boolean) => void;
 }
 
 const ENV_LIST: Array<{ id: DriveEnvironmentId; label: string }> = [
@@ -166,7 +166,7 @@ export const DriveHud: React.FC<DriveHudProps> = ({
   const gBallY = 24 + Math.max(-18, Math.min(18, (telemetry.longitudinalG / 1.8) * 18));
   const totalG = Math.hypot(telemetry.lateralG, telemetry.longitudinalG);
 
-  const bindPress = (key: keyof DriveControlsInput) => ({
+  const bindPress = (key: DigitalDriveControlKey) => ({
     onPointerDown: (e: React.PointerEvent) => {
       e.preventDefault();
       onTouchControl(key, true);

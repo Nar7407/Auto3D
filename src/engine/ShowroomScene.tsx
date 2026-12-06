@@ -1327,12 +1327,12 @@ export const ShowroomScene: React.FC<ShowroomSceneProps> = ({
       speedPassRef.current = speedPass;
     }
 
-    // Throttled 128x128 Real-Time CubeCamera Reflection Probe for Drive Mode PBR paint & glass
+    // Throttled 256x256 Real-Time CubeCamera Reflection Probe for Drive Mode PBR paint & glass
     let cubeRT: THREE.WebGLCubeRenderTarget | null = null;
     let cubeCamera: THREE.CubeCamera | null = null;
     let probePmrem: THREE.PMREMGenerator | null = null;
     if (!isSoft) {
-      cubeRT = new THREE.WebGLCubeRenderTarget(128, {
+      cubeRT = new THREE.WebGLCubeRenderTarget(256, {
         generateMipmaps: true,
         minFilter: THREE.LinearMipmapLinearFilter,
         type: THREE.HalfFloatType,
@@ -1372,7 +1372,7 @@ export const ShowroomScene: React.FC<ShowroomSceneProps> = ({
     });
     controlsRef.current = controls;
 
-    // 3-Point Studio Lighting + RectAreaLight Softboxes (2048x2048 PCFSoftShadowMap)
+    // 3-Point Studio Lighting + RectAreaLight Softboxes (4096x4096 hardware PCFSoftShadowMap)
     const hemi = new THREE.HemisphereLight(0xdbeafe, 0x161c28, 0.86);
     scene.add(hemi);
     hemiLightRef.current = hemi;
@@ -1380,7 +1380,7 @@ export const ShowroomScene: React.FC<ShowroomSceneProps> = ({
     const key = new THREE.DirectionalLight(0xfff5e4, 2.2);
     key.position.set(7.5, 11.5, 6.5);
     key.castShadow = !isSoft;
-    key.shadow.mapSize.set(2048, 2048);
+    key.shadow.mapSize.set(isSoft ? 2048 : 4096, isSoft ? 2048 : 4096);
     key.shadow.camera.left = -6.5;
     key.shadow.camera.right = 6.5;
     key.shadow.camera.top = 6.5;

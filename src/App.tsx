@@ -28,9 +28,21 @@ import {
   type StoredVehicleThumbnail,
 } from './services/glbStorageService';
 import { loadTextTo3DConfig, saveTextTo3DConfig } from './services/TextTo3DService';
+import {
+  isDesktop,
+  onDesktopEvent,
+  sendRumble,
+  sendTelemetry,
+  setDesktopFullscreen,
+  setDriveActive,
+  setNativeImportVehicleId,
+  type DriveCommandMessage,
+  type NativeInputMessage,
+} from './services/desktopBridge';
 import type {
   AIProviderConfig,
   CurvatureVisualMode,
+  DigitalDriveControlKey,
   DriveCameraMode,
   DriveControlsInput,
   DriveEnvironmentId,
@@ -436,6 +448,22 @@ export default function App() {
       if (k === 's' || e.key === 'ArrowDown') driveControlsRef.current.brakeReverse = true;
       if (k === 'a' || e.key === 'ArrowLeft') driveControlsRef.current.left = true;
       if (k === 'd' || e.key === 'ArrowRight') driveControlsRef.current.right = true;
+      if (e.key === 'Shift') {
+        driveControlsRef.current.gearUp = true;
+        if (driving) e.preventDefault();
+      }
+      if (e.key === 'Control') {
+        driveControlsRef.current.gearDown = true;
+        if (driving) e.preventDefault();
+      }
+      if (e.key === 'F11') {
+        e.preventDefault();
+        if (isDesktop) setDesktopFullscreen('toggle');
+        return;
+      }
+      if (driving && (e.ctrlKey || e.metaKey) && ['w', 'n', 't', 'r', 'p', 's', 'o'].includes(k)) {
+        e.preventDefault();
+      }
       if (e.code === 'Space') {
         driveControlsRef.current.handbrake = true;
         if (driving) e.preventDefault();
@@ -487,6 +515,8 @@ export default function App() {
       if (k === 's' || e.key === 'ArrowDown') driveControlsRef.current.brakeReverse = false;
       if (k === 'a' || e.key === 'ArrowLeft') driveControlsRef.current.left = false;
       if (k === 'd' || e.key === 'ArrowRight') driveControlsRef.current.right = false;
+      if (e.key === 'Shift') driveControlsRef.current.gearUp = false;
+      if (e.key === 'Control') driveControlsRef.current.gearDown = false;
       if (e.code === 'Space') driveControlsRef.current.handbrake = false;
     };
 
@@ -497,6 +527,101 @@ export default function App() {
       window.removeEventListener('keyup', onKeyUp);
     };
   }, [driving, settingsOpen, glbModalOpen, garageOpen, drawerOpen, selectedPartKey, focusedMicroNode, showToast]);
+
+  // Native WinUI bridge: analog XInput, drive commands and F11; the browser keeps working untouched.
+  useEffect(() => {
+    if (!isDesktop) return;
+
+    const applyNativeInput = (input: Partial<NativeInputMessage>) => {
+      const controls = driveControlsRef.current;
+      controls.throttleAxis = Math.max(0, Math.min(1, Number(input.throttle) || 0));
+      controls.brakeAxis = Math.max(0, Math.min(1, Number(input.brake) || 0));
+      controls.steerAxis = Math.max(-1, Math.min(1, Number(input.steer) || 0));
+      controls.nativeHandbrake = Boolean(input.handbrake);
+      controls.gearUp = Boolean(input.gearUp);
+      controls.gearDown = Boolean(input.gearDown);
+    };
+
+    const environments: DriveEnvironmentId[] = [
+      'race_circuit',
+      'coastal_highway',
+      'alpine_snow',
+      'desert_dunes',
+      'night_neon_city',
+    ];
+    const weathers: DriveWeatherId[] = [
+      'golden_sunset',
+      'clear_noon',
+      'midnight',
+      'rainstorm',
+      'dense_fog',
+    ];
+
+    const off = onDesktopEvent((message) => {
+      if (message.type === 'input') {
+        applyNativeInput(message as NativeInputMessage);
+        return;
+      }
+
+      if (message.type !== 'driveCommand') return;
+      const command = message as DriveCommandMessage;
+      const payload = (command.payload || {}) as Record<string, unknown>;
+
+      if (command.command === 'SetShineMode') {
+        setShineMode(Boolean(payload.enabled));
+      } else if (command.command === 'SetEnvironment') {
+        const mapId = String(payload.mapId || '') as DriveEnvironmentId;
+        const weather = String(payload.weather || '') as DriveWeatherId;
+        if (environments.includes(mapId)) setDriveEnvironment(mapId);
+        if (weathers.includes(weather)) setDriveWeather(weather);
+      } else if (command.command === 'LoadVehicle') {
+        const vehicleId = String(payload.vehicleId || '');
+        const variantId = String(payload.variantId || '');
+        if (vehicleId === selectedVehicle.id && variantId) {
+          setActiveVariantByVehicle((prev) => ({ ...prev, [vehicleId]: variantId }));
+        }
+        const paintHex = String(payload.paintHex || '').toLowerCase();
+        const paintIndex = selectedVehicle.paints.findIndex(
+          (paint) => paint.hex.toLowerCase() === paintHex
+        );
+        if (paintIndex >= 0) setPaintIndex(paintIndex);
+      } else if (command.command === 'UpdateInput') {
+        applyNativeInput(payload as unknown as NativeInputMessage);
+      }
+    });
+
+    return off;
+  }, [selectedVehicle, showToast]);
+
+  useEffect(() => {
+    if (!isDesktop) return;
+    setNativeImportVehicleId(selectedVehicle.id);
+  }, [selectedVehicle.id]);
+
+  useEffect(() => {
+    if (!isDesktop) return;
+    setDriveActive(driving);
+    if (!driving) sendRumble(0, 0);
+  }, [driving]);
+
+  const handleTelemetry = useCallback((next: DriveTelemetry) => {
+    setTelemetry(next);
+    if (!isDesktop) return;
+
+    sendTelemetry(next);
+
+    const surface = `${next.surfaceStatus} ${next.weather}`.toLowerCase();
+    let base = 0;
+    if (/gravel|snow|dirt|rough|off.?road|sand|dune/.test(surface)) {
+      base = 0.26 + Math.min(0.35, next.speedKmh / 500);
+    }
+    if (/curb/.test(surface)) base += 0.22;
+    if (next.isSliding) base = Math.max(base, 0.34 + Math.min(0.4, Math.abs(next.driftAngleDeg) / 100));
+    if (next.isAirborne) base *= 0.25;
+
+    const shift = next.shiftPulse ?? 0;
+    sendRumble(base + shift * 0.5, base * 0.75 + shift * 0.9);
+  }, []);
 
   const handleSelectVehicle = useCallback(
     (spec: VehicleSpec, forcedPaintIdx?: number) => {
@@ -715,7 +840,7 @@ export default function App() {
   );
 
   const handleTouchControl = useCallback(
-    (key: keyof DriveControlsInput, active: boolean) => {
+    (key: DigitalDriveControlKey, active: boolean) => {
       driveControlsRef.current[key] = active;
     },
     []
@@ -777,7 +902,7 @@ export default function App() {
         audioEnabled={audioEnabled}
         resetSignal={resetSignal}
         driveControlsRef={driveControlsRef}
-        onTelemetry={setTelemetry}
+        onTelemetry={handleTelemetry}
         onSelectPart={(pk) => {
           setFocusedMicroNode(null);
           setSelectedPartKey(pk);

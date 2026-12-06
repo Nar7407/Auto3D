@@ -6,3 +6,8 @@ coverage/
 *.log
 .env*
 !.env.example
+
+# Local toolchain and desktop build output
+.tools/
+desktop/**/bin/
+desktop/**/obj/

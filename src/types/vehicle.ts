@@ -402,7 +402,20 @@ export interface DriveControlsInput {
   left: boolean;
   right: boolean;
   handbrake: boolean;
+  /** 0..1 analog throttle from XInput; merged with the digital flag. */
+  throttleAxis?: number;
+  /** 0..1 analog brake from XInput; merged with the digital flag. */
+  brakeAxis?: number;
+  /** -1..1 progressive steering from XInput; added to the digital flags. */
+  steerAxis?: number;
+  /** Gamepad/bridge handbrake, kept separate so keyboard release cannot cancel it. */
+  nativeHandbrake?: boolean;
+  gearUp?: boolean;
+  gearDown?: boolean;
 }
+
+/** Boolean on/off controls, excluding the optional analog axes and shift edges. */
+export type DigitalDriveControlKey = 'throttle' | 'brakeReverse' | 'left' | 'right' | 'handbrake';
 
 export interface MinimapBlip {
   dx: number;
@@ -454,4 +467,6 @@ export interface DriveTelemetry {
   inDriftZone: boolean;
   propsKnocked: number;
   downforceKg: number;
+  /** 0..1 pulse used by the native controller rumble bridge. */
+  shiftPulse?: number;
 }

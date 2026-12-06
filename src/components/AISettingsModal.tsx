@@ -12,6 +12,7 @@ import {
 import { PROVIDER_DEFAULTS } from '../services/aiVehicleGenerator';
 import {
   addGlbVariant,
+  autoLabelFromFilename,
   clearAllGlbBlobs,
   clearVehicleGlbVariants,
   getGlbRecord,
@@ -19,6 +20,8 @@ import {
   matchFilenameToVehicle,
   triggerBlobDownload,
 } from '../services/glbStorageService';
+import { isDesktop, pickNativeGlbFolder } from '../services/desktopBridge';
+import { assignVaultVehicle, renameVaultModel } from '../services/desktopVault';
 import {
   loadSketchfabToken,
   saveSketchfabToken,
@@ -147,6 +150,50 @@ export const AISettingsModal: React.FC<AISettingsModalProps> = ({
     const msg = `Batch upload complete: ${matched} .glb variant${matched === 1 ? '' : 's'} matched & cached${skipped ? `, ${skipped} unmatched` : ''}.`;
     setBatchStatus(msg);
     onGlbStoreUpdated(msg);
+  };
+
+  const handleNativeFolderImport = async () => {
+    if (!isDesktop) return;
+    try {
+      const models = await pickNativeGlbFolder('');
+      if (!models.length) {
+        setBatchStatus('No .glb or .gltf files found in that folder.');
+        return;
+      }
+
+      let matched = 0;
+      let skipped = 0;
+      const perVehicleAdded: Record<string, number> = {};
+
+      for (const model of models) {
+        const target = matchFilenameToVehicle(model.fileName, catalog);
+        if (!target) {
+          skipped++;
+          continue;
+        }
+
+        const assigned = await assignVaultVehicle(model.id, target.id);
+        if (!assigned) {
+          skipped++;
+          continue;
+        }
+
+        const existingCount =
+          (variantsByVehicle[target.id]?.length || 0) + (perVehicleAdded[target.id] || 0);
+        await renameVaultModel(
+          assigned.id,
+          autoLabelFromFilename(model.fileName, target, existingCount)
+        );
+        perVehicleAdded[target.id] = (perVehicleAdded[target.id] || 0) + 1;
+        matched++;
+      }
+
+      const msg = `Folder import complete: ${matched} .glb variant${matched === 1 ? '' : 's'} matched & stored on disk${skipped ? `, ${skipped} unmatched` : ''}.`;
+      setBatchStatus(msg);
+      onGlbStoreUpdated(msg);
+    } catch (error) {
+      setBatchStatus(error instanceof Error ? error.message : 'Folder import failed.');
+    }
   };
 
   const handleSlotFilesUpload = async (vehicle: VehicleSpec, files: FileList | null) => {
@@ -404,6 +451,16 @@ export const AISettingsModal: React.FC<AISettingsModalProps> = ({
                     <FolderUp className="w-3.5 h-3.5" />
                     <span>Bulk Upload .glb</span>
                   </button>
+                  {isDesktop && (
+                    <button
+                      type="button"
+                      onClick={() => void handleNativeFolderImport()}
+                      className="px-3 h-8 rounded-lg bg-white/10 hover:bg-white/15 border border-white/15 text-slate-100 text-xs font-semibold flex items-center gap-1.5 cursor-pointer"
+                    >
+                      <FolderUp className="w-3.5 h-3.5" />
+                      <span>Import Folder</span>
+                    </button>
+                  )}
                   {readyCount > 0 && (
                     <button
                       type="button"

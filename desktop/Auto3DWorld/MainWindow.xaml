@@ -1,0 +1,56 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Window
+    x:Class="Auto3DWorld.MainWindow"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:controls="using:Microsoft.UI.Xaml.Controls"
+    Title="Auto 3D World">
+
+    <Grid x:Name="RootGrid" Background="#0B0E14" Loaded="RootGrid_Loaded">
+        <Grid.KeyboardAccelerators>
+            <KeyboardAccelerator Key="F11" Invoked="Fullscreen_Invoked" />
+            <KeyboardAccelerator Key="Escape" Invoked="Escape_Invoked" />
+        </Grid.KeyboardAccelerators>
+
+        <Grid.RowDefinitions>
+            <RowDefinition x:Name="TitleRow" Height="40" />
+            <RowDefinition Height="*" />
+        </Grid.RowDefinitions>
+
+        <Grid x:Name="TitleBar" Background="#0B0E14">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*" />
+                <ColumnDefinition Width="Auto" />
+            </Grid.ColumnDefinitions>
+
+            <StackPanel Orientation="Horizontal" VerticalAlignment="Center" Margin="16,0,0,0" Spacing="10">
+                <Border Width="4" Height="16" CornerRadius="2" Background="#E10600" />
+                <TextBlock Text="AUTO 3D WORLD"
+                           Foreground="#F8FAFC"
+                           FontSize="12"
+                           FontWeight="SemiBold"
+                           CharacterSpacing="180"
+                           VerticalAlignment="Center" />
+                <TextBlock Text="DESKTOP"
+                           Foreground="#64748B"
+                           FontSize="10"
+                           FontWeight="SemiBold"
+                           CharacterSpacing="120"
+                           VerticalAlignment="Center" />
+            </StackPanel>
+
+            <TextBlock Grid.Column="1"
+                       Text="F11 FULLSCREEN"
+                       Foreground="#475569"
+                       FontSize="10"
+                       FontWeight="SemiBold"
+                       CharacterSpacing="100"
+                       VerticalAlignment="Center"
+                       Margin="0,0,150,0" />
+        </Grid>
+
+        <Grid Grid.Row="1">
+            <controls:WebView2 x:Name="WebView" />
+        </Grid>
+    </Grid>
+</Window>
