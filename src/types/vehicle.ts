@@ -543,3 +543,60 @@ export interface DriveTelemetry {
   /** 0..1 pulse used by the native controller rumble bridge. */
   shiftPulse?: number;
 }
+
+export interface SavedGarageBuild {
+  id: string;
+  customName: string;
+  savedAt: number;
+  domainMode: DomainMode;
+  vehicleId: string;
+  vehicleSpec: VehicleSpec;
+  isAiGenerated: boolean;
+  paintIndex: number;
+  paintName: string;
+  paintHex: string;
+  paintFinish: PaintFinish;
+  paintCode: string;
+  trimIndex: number;
+  trimName: string;
+  trimPrice: number;
+  variantId: string | null;
+  variantLabel: string | null;
+  variantSourceType: GlbVariantSource | null;
+  studioRig: StudioRigId;
+  shineMode: boolean;
+  thumbnailDataUrl?: string;
+}
+
+export type PhotoFilterId =
+  | 'none'
+  | 'cinematic'
+  | 'noir'
+  | 'golden_film'
+  | 'cyber_cold'
+  | 'vintage_35mm'
+  | 'motorsport';
+
+export type PhotoResolutionId = 'viewport' | '2k' | '4k';
+
+export interface PhotoModeSettings {
+  fov: number; // 20 - 85 degrees (default 42)
+  exposure: number; // 0.4 - 2.2 multiplier (default 1.0)
+  filter: PhotoFilterId;
+  contrast: number; // 0.6 - 1.6 (default 1.0)
+  saturation: number; // 0.0 - 1.8 (default 1.0)
+  vignette: number; // 0 - 0.85 (default 0.15)
+  letterbox: boolean;
+  showGrid: boolean;
+  turntablePaused: boolean;
+  resolution: PhotoResolutionId;
+}
+
+export interface ShowroomCaptureHandle {
+  capturePhotoPng: (
+    settings: PhotoModeSettings,
+    filenameBase: string
+  ) => Promise<{ width: number; height: number; filename: string } | null>;
+  captureQuickThumbnail: () => string | null;
+}
+

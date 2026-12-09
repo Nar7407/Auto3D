@@ -1,5 +1,6 @@
 import React from 'react';
 import {
+  Bookmark,
   Check,
   ChevronLeft,
   ChevronRight,
@@ -8,6 +9,7 @@ import {
   Lightbulb,
   Link2,
   RotateCcw,
+  Save,
 } from 'lucide-react';
 import type { DomainMode, ShowroomCameraPreset, StudioRigId } from '../types/vehicle';
 
@@ -17,12 +19,15 @@ interface BottomConfiguratorProps {
   cameraPreset: ShowroomCameraPreset;
   showcaseLights: boolean;
   shareCopied: boolean;
+  savedBuildsCount: number;
   onChangeStudioRig: (rig: StudioRigId) => void;
   onSelectCameraPreset: (preset: ShowroomCameraPreset) => void;
   onToggleShowcaseLights: () => void;
   onPrevVehicle: () => void;
   onNextVehicle: () => void;
   onResetCamera: () => void;
+  onSaveBuild: () => void;
+  onOpenMyGarage: () => void;
   onShare: () => void;
   onDriveIt: () => void;
 }
@@ -55,12 +60,15 @@ export const BottomConfigurator: React.FC<BottomConfiguratorProps> = ({
   cameraPreset,
   showcaseLights,
   shareCopied,
+  savedBuildsCount,
   onChangeStudioRig,
   onSelectCameraPreset,
   onToggleShowcaseLights,
   onPrevVehicle,
   onNextVehicle,
   onResetCamera,
+  onSaveBuild,
+  onOpenMyGarage,
   onShare,
   onDriveIt,
 }) => {
@@ -96,6 +104,30 @@ export const BottomConfigurator: React.FC<BottomConfiguratorProps> = ({
             className="w-8 h-8 rounded-lg hover:bg-white/10 flex items-center justify-center text-slate-200 hover:text-white transition-colors cursor-pointer"
           >
             <RotateCcw className="w-3.5 h-3.5" />
+          </button>
+          <button
+            type="button"
+            onClick={onSaveBuild}
+            title="Save current paint, trim & model to My Garage"
+            aria-label="Save current build to My Garage"
+            className="w-8 h-8 rounded-lg hover:bg-orange-500/20 flex items-center justify-center text-orange-300 hover:text-orange-200 transition-colors cursor-pointer"
+          >
+            <Save className="w-3.5 h-3.5" />
+          </button>
+          <button
+            type="button"
+            onClick={onOpenMyGarage}
+            title="Open My Garage saved builds"
+            aria-label="Open My Garage saved builds"
+            className="px-2 h-8 rounded-lg hover:bg-white/10 flex items-center gap-1 text-slate-200 hover:text-white text-[11px] font-medium transition-colors cursor-pointer whitespace-nowrap"
+          >
+            <Bookmark className="w-3.5 h-3.5 text-amber-400 shrink-0" />
+            <span className="hidden sm:inline">My Garage</span>
+            {savedBuildsCount > 0 && (
+              <span className="font-mono-num tabular-nums text-[10px] text-amber-300">
+                {savedBuildsCount}
+              </span>
+            )}
           </button>
           <button
             type="button"

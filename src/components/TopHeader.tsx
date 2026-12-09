@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Box,
+  Camera,
   Car,
   Cpu,
   Crosshair,
@@ -44,6 +45,7 @@ interface TopHeaderProps {
   onViewModeChange: (mode: ViewMode) => void;
   onToggleExploded: () => void;
   onToggleShineMode: () => void;
+  onOpenPhotoMode: () => void;
   onOpenSettings: () => void;
 }
 
@@ -113,6 +115,7 @@ export const TopHeader: React.FC<TopHeaderProps> = ({
   onViewModeChange,
   onToggleExploded,
   onToggleShineMode,
+  onOpenPhotoMode,
   onOpenSettings,
 }) => {
   const [query, setQuery] = useState('');
@@ -459,6 +462,18 @@ export const TopHeader: React.FC<TopHeaderProps> = ({
           >
             <PackagePlus className="w-3.5 h-3.5 text-sky-400 shrink-0" />
             <span>+.glb</span>
+          </button>
+
+          {/* 9b. Photo Mode Button */}
+          <button
+            type="button"
+            onClick={onOpenPhotoMode}
+            title="Photo Mode — FOV, Exposure, Color Grading Filters & High-Res PNG Export (P)"
+            aria-label="Open Photo Mode"
+            className="flex items-center gap-1.5 px-2.5 h-10 rounded-xl bg-[#0d1119]/92 backdrop-blur-md border border-white/12 hover:border-orange-400/60 text-xs font-medium text-slate-200 hover:text-white whitespace-nowrap shrink-0 transition-colors cursor-pointer"
+          >
+            <Camera className="w-3.5 h-3.5 text-orange-400 shrink-0" />
+            <span>Photo</span>
           </button>
 
           {/* 10. Settings Gear Icon */}
