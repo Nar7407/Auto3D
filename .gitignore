@@ -11,3 +11,10 @@ coverage/
 .tools/
 desktop/**/bin/
 desktop/**/obj/
+
+# Installer payload and artifacts
+installer/payload/
+installer/*.msi
+installer/*.wixpdb
+installer/*.wixobj
+installer/*.log

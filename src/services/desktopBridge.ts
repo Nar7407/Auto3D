@@ -10,6 +10,7 @@ export interface NativeVaultModel {
   sizeBytes: number;
   source: string;
   createdAt: string;
+  kind?: 'vehicle' | 'gun';
   url: string;
 }
 
@@ -29,7 +30,7 @@ export interface NativeInputMessage {
   gearDown: boolean;
 }
 
-type DesktopEvent = DriveCommandMessage | NativeInputMessage | { type: 'native'; version: string } | Record<string, unknown>;
+type DesktopEvent = DriveCommandMessage | NativeInputMessage | { type: 'native'; version: string } | { type: 'driveExit' } | Record<string, unknown>;
 
 interface WebViewBridge {
   postMessage(message: unknown): void;
@@ -106,8 +107,8 @@ export function sendDesktopEvent(message: Record<string, unknown>): void {
   webview?.postMessage(message);
 }
 
-export function setDriveActive(active: boolean): void {
-  sendDesktopEvent({ type: 'driveState', active });
+export function setDriveActive(active: boolean, context: Record<string, unknown> = {}): void {
+  sendDesktopEvent({ type: 'driveState', active, ...context });
 }
 
 export function sendRumble(left: number, right: number): void {
@@ -126,6 +127,10 @@ export function sendTelemetry(telemetry: DriveTelemetry): void {
 
 export function setDesktopFullscreen(action: 'toggle' | 'enter' | 'exit'): void {
   sendDesktopEvent({ type: 'fullscreen', action });
+}
+
+export function minimizeDesktop(): void {
+  sendDesktopEvent({ type: 'minimize' });
 }
 
 export function quitDesktop(): void {

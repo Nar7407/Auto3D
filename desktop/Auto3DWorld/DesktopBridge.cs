@@ -15,6 +15,8 @@ public sealed class DesktopBridge
     private readonly Microsoft.UI.Xaml.Controls.WebView2 _webView;
     private readonly GlbVault _vault;
     private readonly XInputService _xinput;
+    private readonly NativeDriveEngine _nativeDrive;
+    private readonly ModelSearchService _searchService;
     private JsonElement? _telemetry;
     private bool _driveActive;
 
@@ -24,12 +26,15 @@ public sealed class DesktopBridge
         MainWindow window,
         Microsoft.UI.Xaml.Controls.WebView2 webView,
         GlbVault vault,
-        XInputService xinput)
+        XInputService xinput,
+        NativeDriveEngine nativeDrive)
     {
         _window = window;
         _webView = webView;
         _vault = vault;
         _xinput = xinput;
+        _nativeDrive = nativeDrive;
+        _searchService = new ModelSearchService(vault);
     }
 
     public void Attach()
@@ -48,6 +53,26 @@ public sealed class DesktopBridge
         Send(new { type = "driveCommand", command, payload });
     }
 
+    public void NotifyDriveExit()
+    {
+        Send(new { type = "driveExit" });
+    }
+
+    public void SendVaultModelCaptured(VaultModel model)
+    {
+        Send(new { type = "vaultModelCaptured", model });
+    }
+
+    public void SendRepoBrowserEvent(string eventName, object payload)
+    {
+        Send(new { type = "repoBrowserEvent", eventName, payload });
+    }
+
+    public void SendSearchBatchProgress(int done, int total, string currentTitle)
+    {
+        Send(new { type = "searchBatchProgress", done, total, currentTitle });
+    }
+
     public Task<JsonElement?> GetTelemetryAsync()
     {
         return Task.FromResult(_telemetry?.Clone());
@@ -57,6 +82,12 @@ public sealed class DesktopBridge
     {
         if (!_driveActive)
         {
+            return;
+        }
+
+        if (_nativeDrive.IsActive)
+        {
+            _nativeDrive.UpdateInput(input);
             return;
         }
 
@@ -96,9 +127,39 @@ public sealed class DesktopBridge
 
                 case "driveState":
                     _driveActive = GetBool(root, "active");
-                    if (!_driveActive)
+                    if (_driveActive)
+                    {
+                        var shineMode = !root.TryGetProperty("shineMode", out var sm) || sm.ValueKind != JsonValueKind.False;
+                        if (GetString(root, "mode") == "range")
+                        {
+                            _window.EnterRangeMode(
+                                GetString(root, "weaponId"),
+                                GetString(root, "variantId"),
+                                GetString(root, "paintHex", "#17191c"),
+                                GetString(root, "caliber", "5.56x45mm NATO"),
+                                (int)GetDouble(root, "capacity"),
+                                GetDouble(root, "fireRateRpm"),
+                                shineMode);
+                            break;
+                        }
+
+                        var mapId = GetString(root, "mapId", "race_circuit");
+                        var weather = GetString(root, "weather", "clear_noon");
+                        var driveMode = GetString(root, "driveMode", "sport");
+                        _nativeDrive.UpdateEnvironment(mapId, weather);
+                        _window.EnterDriveMode(
+                            GetString(root, "vehicleId"),
+                            GetString(root, "variantId"),
+                            GetString(root, "paintHex", "#8a8f98"),
+                            mapId,
+                            weather,
+                            driveMode,
+                            shineMode);
+                    }
+                    else
                     {
                         _xinput.SetRumble(0, 0);
+                        _window.ExitDriveMode(notifyWeb: false);
                     }
 
                     break;
@@ -139,6 +200,10 @@ public sealed class DesktopBridge
                     Send(new { type = "native", version = "1.0.0", platform = "winui3" });
                     break;
 
+                case "minimize":
+                    _window.Minimize();
+                    break;
+
                 case "quit":
                     _window.Quit();
                     break;
@@ -171,12 +236,27 @@ public sealed class DesktopBridge
                     GetString(args, "vehicleId"),
                     GetString(args, "fileName"),
                     args.TryGetProperty("label", out var label) && label.ValueKind == JsonValueKind.String ? label.GetString() : null,
-                    GetString(args, "source", "upload")),
+                    GetString(args, "source", "upload"),
+                    GetString(args, "kind", "vehicle")),
                 "vault.appendChunk" => _vault.AppendChunk(GetString(args, "uploadId"), GetString(args, "base64")),
                 "vault.finishWrite" => _vault.FinishWrite(GetString(args, "uploadId")),
                 "vault.abortWrite" => AbortWrite(GetString(args, "uploadId")),
+                "settings.get" => await _vault.GetSettingAsync(GetString(args, "key")),
+                "settings.set" => await SetSettingAsync(GetString(args, "key"), GetString(args, "value")),
+                "search.query" => await _searchService.SearchAsync(
+                    GetString(args, "repo", "sketchfab"),
+                    GetString(args, "query"),
+                    GetString(args, "token")),
+                "search.downloadBatch" => await HandleSearchBatchDownloadAsync(args),
+                "repoBrowser.show" => await ShowRepoBrowserAsync(args),
+                "repoBrowser.setBounds" => SetRepoBrowserBounds(args),
+                "repoBrowser.hide" => HideRepoBrowser(),
+                "repoBrowser.back" => RepoBrowserBack(),
+                "repoBrowser.forward" => RepoBrowserForward(),
+                "repoBrowser.reload" => RepoBrowserReload(),
                 "drive.getTelemetry" => _telemetry?.Clone(),
                 "app.fullscreen" => ToggleFullscreen(GetString(args, "action", "toggle")),
+                "app.minimize" => MinimizeWindow(),
                 "app.quit" => Quit(),
                 _ => throw new InvalidOperationException($"Unknown bridge method: {method}"),
             };
@@ -187,6 +267,91 @@ public sealed class DesktopBridge
         {
             SendResult(id, false, null, ex.Message);
         }
+    }
+
+    private async Task<object?> HandleSearchBatchDownloadAsync(JsonElement args)
+    {
+        var vehicleId = GetString(args, "vehicleId", "unmatched");
+        var kind = GetString(args, "kind", "vehicle");
+        var token = GetString(args, "token");
+        var items = new List<BatchDownloadItem>();
+
+        if (args.ValueKind == JsonValueKind.Object &&
+            args.TryGetProperty("items", out var arr) &&
+            arr.ValueKind == JsonValueKind.Array)
+        {
+            foreach (var el in arr.EnumerateArray())
+            {
+                items.Add(new BatchDownloadItem(
+                    Repo: GetString(el, "repo"),
+                    Id: GetString(el, "id"),
+                    Name: GetString(el, "name"),
+                    DownloadUrl: el.TryGetProperty("downloadUrl", out var du) && du.ValueKind == JsonValueKind.String
+                        ? du.GetString()
+                        : null));
+            }
+        }
+
+        return await _searchService.DownloadBatchAsync(
+            items,
+            vehicleId,
+            kind,
+            token,
+            (done, total, title) => _window.DispatcherQueue.TryEnqueue(() => SendSearchBatchProgress(done, total, title)));
+    }
+
+    private async Task<object?> ShowRepoBrowserAsync(JsonElement args)
+    {
+        await _window.ShowRepoBrowserAsync(
+            GetDouble(args, "x"),
+            GetDouble(args, "y"),
+            GetDouble(args, "width"),
+            GetDouble(args, "height"),
+            GetString(args, "url"),
+            GetString(args, "repoId", "thingiverse"),
+            GetString(args, "vehicleId", "unmatched"),
+            GetString(args, "kind", "vehicle"));
+        return true;
+    }
+
+    private object? SetRepoBrowserBounds(JsonElement args)
+    {
+        _window.SetRepoBrowserBounds(
+            GetDouble(args, "x"),
+            GetDouble(args, "y"),
+            GetDouble(args, "width"),
+            GetDouble(args, "height"));
+        return true;
+    }
+
+    private object? HideRepoBrowser()
+    {
+        _window.HideRepoBrowser();
+        return true;
+    }
+
+    private object? RepoBrowserBack()
+    {
+        _window.RepoBrowserGoBack();
+        return true;
+    }
+
+    private object? RepoBrowserForward()
+    {
+        _window.RepoBrowserGoForward();
+        return true;
+    }
+
+    private object? RepoBrowserReload()
+    {
+        _window.RepoBrowserReload();
+        return true;
+    }
+
+    private async Task<object?> SetSettingAsync(string key, string value)
+    {
+        await _vault.SetSettingAsync(key, value);
+        return true;
     }
 
     private async Task<object?> ClearVaultAsync()
@@ -219,6 +384,12 @@ public sealed class DesktopBridge
             _window.ToggleFullscreen();
         }
 
+        return true;
+    }
+
+    private object? MinimizeWindow()
+    {
+        _window.Minimize();
         return true;
     }
 

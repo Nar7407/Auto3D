@@ -3,14 +3,16 @@ import {
   Check,
   ChevronLeft,
   ChevronRight,
+  Crosshair,
   Gauge,
   Lightbulb,
   Link2,
   RotateCcw,
 } from 'lucide-react';
-import type { ShowroomCameraPreset, StudioRigId } from '../types/vehicle';
+import type { DomainMode, ShowroomCameraPreset, StudioRigId } from '../types/vehicle';
 
 interface BottomConfiguratorProps {
+  domainMode: DomainMode;
   studioRig: StudioRigId;
   cameraPreset: ShowroomCameraPreset;
   showcaseLights: boolean;
@@ -39,7 +41,16 @@ const CAMERA_PRESETS: Array<{ id: ShowroomCameraPreset; label: string }> = [
   { id: 'wheel', label: 'Wheel' },
 ];
 
+const GUN_CAMERA_PRESETS: Array<{ id: ShowroomCameraPreset; label: string }> = [
+  { id: 'gun34', label: '3/4 Profile' },
+  { id: 'gunLeft', label: 'Left Side' },
+  { id: 'gunMuzzle', label: 'Muzzle' },
+  { id: 'gunReceiver', label: 'Receiver' },
+  { id: 'gunMagazine', label: 'Magazine' },
+];
+
 export const BottomConfigurator: React.FC<BottomConfiguratorProps> = ({
+  domainMode,
   studioRig,
   cameraPreset,
   showcaseLights,
@@ -127,7 +138,7 @@ export const BottomConfigurator: React.FC<BottomConfiguratorProps> = ({
 
         {/* Row 2: Camera Angle Presets + Lights ON/OFF */}
         <div className="flex items-center gap-1 p-1 rounded-xl bg-[#0d1119]/88 backdrop-blur-md border border-white/12 shadow-xl">
-          {CAMERA_PRESETS.map((cp) => {
+          {(domainMode === 'gun' ? GUN_CAMERA_PRESETS : CAMERA_PRESETS).map((cp) => {
             const active = cp.id === cameraPreset;
             return (
               <button
@@ -170,8 +181,12 @@ export const BottomConfigurator: React.FC<BottomConfiguratorProps> = ({
           onClick={onDriveIt}
           className="px-4 sm:px-5 h-10 rounded-xl bg-orange-500 hover:bg-orange-400 text-slate-950 font-display font-bold text-sm flex items-center gap-2 shadow-xl shadow-orange-500/30 transition-colors whitespace-nowrap cursor-pointer"
         >
-          <Gauge className="w-4 h-4 shrink-0" />
-          <span>Drive It</span>
+          {domainMode === 'gun' ? (
+            <Crosshair className="w-4 h-4 shrink-0" />
+          ) : (
+            <Gauge className="w-4 h-4 shrink-0" />
+          )}
+          <span>{domainMode === 'gun' ? 'Firing Range' : 'Drive It'}</span>
         </button>
       </div>
     </div>

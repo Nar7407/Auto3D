@@ -13,13 +13,15 @@ export async function uploadVaultBlob(
   blob: Blob,
   fileName: string,
   label: string | undefined,
-  sourceType: GlbVariantSource
+  sourceType: GlbVariantSource,
+  kind: 'vehicle' | 'gun' = 'vehicle'
 ): Promise<NativeVaultModel> {
   const uploadId = await invoke<string>('vault.beginWrite', {
     vehicleId,
     fileName,
     label: label?.trim().slice(0, 32),
     source: sourceType,
+    kind,
   });
 
   try {
@@ -50,6 +52,26 @@ export async function assignVaultVehicle(id: string, vehicleId: string): Promise
 
 export async function clearVault(): Promise<boolean> {
   return invoke<boolean>('vault.clear');
+}
+
+/** Reads a persisted app setting from the SQLite bridge (null when unset / web). */
+export async function getSetting(key: string): Promise<string | null> {
+  if (!isDesktop) return null;
+  try {
+    return await invoke<string | null>('settings.get', { key });
+  } catch {
+    return null;
+  }
+}
+
+/** Persists an app setting through the SQLite bridge (no-op on web). */
+export async function setSetting(key: string, value: string): Promise<void> {
+  if (!isDesktop) return;
+  try {
+    await invoke('settings.set', { key, value });
+  } catch {
+    // Setting persistence is best-effort; localStorage remains the fallback.
+  }
 }
 
 export async function readVaultBlob(url: string): Promise<Blob> {

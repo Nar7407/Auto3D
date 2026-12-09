@@ -6,7 +6,12 @@
     xmlns:controls="using:Microsoft.UI.Xaml.Controls"
     Title="Auto 3D World">
 
-    <Grid x:Name="RootGrid" Background="#0B0E14" Loaded="RootGrid_Loaded">
+    <Grid x:Name="RootGrid"
+          Background="#0B0E14"
+          Loaded="RootGrid_Loaded"
+          KeyDown="RootGrid_KeyDown"
+          KeyUp="RootGrid_KeyUp"
+          IsTabStop="True">
         <Grid.KeyboardAccelerators>
             <KeyboardAccelerator Key="F11" Invoked="Fullscreen_Invoked" />
             <KeyboardAccelerator Key="Escape" Invoked="Escape_Invoked" />
@@ -39,18 +44,568 @@
                            VerticalAlignment="Center" />
             </StackPanel>
 
-            <TextBlock Grid.Column="1"
-                       Text="F11 FULLSCREEN"
-                       Foreground="#475569"
-                       FontSize="10"
-                       FontWeight="SemiBold"
-                       CharacterSpacing="100"
-                       VerticalAlignment="Center"
-                       Margin="0,0,150,0" />
+            <StackPanel Grid.Column="1"
+                        Orientation="Horizontal"
+                        VerticalAlignment="Center"
+                        Spacing="10"
+                        Margin="0,0,150,0">
+                <Button x:Name="MinimizeButton"
+                        Content="MINIMIZE"
+                        Click="Minimize_Click"
+                        Foreground="#94A3B8"
+                        Background="#1AFFFFFF"
+                        BorderBrush="#22FFFFFF"
+                        BorderThickness="1"
+                        CornerRadius="4"
+                        FontSize="10"
+                        FontWeight="SemiBold"
+                        Padding="8,3"
+                        VerticalAlignment="Center" />
+                <TextBlock Text="F11 FULLSCREEN"
+                           Foreground="#475569"
+                           FontSize="10"
+                           FontWeight="SemiBold"
+                           CharacterSpacing="100"
+                           VerticalAlignment="Center" />
+            </StackPanel>
         </Grid>
 
         <Grid Grid.Row="1">
             <controls:WebView2 x:Name="WebView" />
+            <controls:WebView2 x:Name="RepoBrowserWebView"
+                               Visibility="Collapsed"
+                               HorizontalAlignment="Left"
+                               VerticalAlignment="Top" />
+            <controls:SwapChainPanel x:Name="DrivePanel" Visibility="Collapsed"
+                                     PointerMoved="DrivePanel_PointerMoved"
+                                     PointerPressed="DrivePanel_PointerPressed" />
+
+            <Grid x:Name="DriveHud" Visibility="Collapsed">
+                <!-- Top Left: Native GPU Status + Drift / Speed Trap Banners -->
+                <StackPanel HorizontalAlignment="Left" VerticalAlignment="Top" Margin="20,16,0,0" Spacing="8">
+                    <Border Padding="14,10"
+                            CornerRadius="8"
+                            Background="#B20B0E14"
+                            BorderBrush="#3322D3EE"
+                            BorderThickness="1">
+                        <StackPanel Spacing="4">
+                            <StackPanel Orientation="Horizontal" Spacing="8">
+                                <Border Width="3" Height="12" CornerRadius="1.5" Background="#22D3EE" />
+                                <TextBlock x:Name="DriveHeadline"
+                                           Text="NATIVE DX12"
+                                           Foreground="#22D3EE"
+                                           FontSize="11"
+                                           FontWeight="SemiBold"
+                                           CharacterSpacing="140" />
+                            </StackPanel>
+                            <TextBlock x:Name="DriveStatusText"
+                                       Text="Initialising…"
+                                       Foreground="#E2E8F0"
+                                       FontSize="12" />
+                        </StackPanel>
+                    </Border>
+
+                    <!-- Speed Trap Flash Banner -->
+                    <Border x:Name="SpeedTrapBanner"
+                            Visibility="Collapsed"
+                            Padding="14,8"
+                            CornerRadius="8"
+                            Background="#CC0F172A"
+                            BorderBrush="#80F59E0B"
+                            BorderThickness="1">
+                        <StackPanel Spacing="2">
+                            <TextBlock x:Name="SpeedTrapTitle"
+                                       Text="SPEED TRAP · MAIN STRAIGHT"
+                                       Foreground="#F59E0B"
+                                       FontSize="10"
+                                       FontWeight="Bold"
+                                       CharacterSpacing="140" />
+                            <TextBlock x:Name="SpeedTrapValue"
+                                       Text="214 KM/H"
+                                       Foreground="#F8FAFC"
+                                       FontSize="20"
+                                       FontWeight="Bold" />
+                        </StackPanel>
+                    </Border>
+
+                    <!-- Drift Score Banner -->
+                    <Border x:Name="DriftScoreBanner"
+                            Padding="12,6"
+                            CornerRadius="8"
+                            Background="#990B0E14"
+                            BorderBrush="#33A855F7"
+                            BorderThickness="1">
+                        <StackPanel Orientation="Horizontal" Spacing="10">
+                            <TextBlock Text="DRIFT"
+                                       Foreground="#C084FC"
+                                       FontSize="10"
+                                       FontWeight="Bold"
+                                       CharacterSpacing="140"
+                                       VerticalAlignment="Center" />
+                            <TextBlock x:Name="DriftScoreText"
+                                       Text="0 PTS"
+                                       Foreground="#F8FAFC"
+                                       FontSize="13"
+                                       FontWeight="SemiBold"
+                                       VerticalAlignment="Center" />
+                        </StackPanel>
+                    </Border>
+
+                    <!-- F3 Collision Debug Overlay Readout -->
+                    <Border x:Name="CollisionDebugBanner"
+                            Visibility="Collapsed"
+                            Padding="12,8"
+                            CornerRadius="8"
+                            Background="#CC0B0E14"
+                            BorderBrush="#6610B981"
+                            BorderThickness="1">
+                        <StackPanel Spacing="3">
+                            <TextBlock Text="F3 COLLISION DEBUG"
+                                       Foreground="#34D399"
+                                       FontSize="10"
+                                       FontWeight="Bold"
+                                       CharacterSpacing="140" />
+                            <TextBlock x:Name="CollisionDebugSpeedText"
+                                       Text="SPEED: 0.0 KM/H"
+                                       Foreground="#F8FAFC"
+                                       FontSize="11"
+                                       FontWeight="SemiBold" />
+                            <TextBlock x:Name="CollisionDebugCellsText"
+                                       Text="SPATIAL-HASH COLLIDERS: 0"
+                                       Foreground="#CBD5E1"
+                                       FontSize="11" />
+                            <TextBlock x:Name="CollisionDebugEventsText"
+                                       Text="COLLISION EVENTS: 0"
+                                       Foreground="#FBBF24"
+                                       FontSize="11"
+                                       FontWeight="SemiBold" />
+                            <TextBlock Text="GREEN Car · RED Static · ORANGE Dynamic · YELLOW Hit"
+                                       Foreground="#94A3B8"
+                                       FontSize="9" />
+                        </StackPanel>
+                    </Border>
+                </StackPanel>
+
+                <!-- Top Right: Quality Preset, Camera, Exit -->
+                <StackPanel HorizontalAlignment="Right"
+                            VerticalAlignment="Top"
+                            Margin="0,16,20,0"
+                            Orientation="Horizontal"
+                            Spacing="8">
+                    <Button x:Name="QualityPresetButton"
+                            Content="ULTRA 4K CSM"
+                            Click="QualityPreset_Click"
+                            Foreground="#22D3EE"
+                            Background="#CC0B0E14"
+                            BorderBrush="#4422D3EE"
+                            BorderThickness="1"
+                            CornerRadius="6"
+                            FontSize="11"
+                            FontWeight="SemiBold"
+                            Padding="10,6" />
+                    <Button x:Name="DriveModeButton"
+                            Content="SPORT"
+                            Click="DriveMode_Click"
+                            Foreground="#F8FAFC"
+                            Background="#CC0B0E14"
+                            BorderBrush="#33F8FAFC"
+                            BorderThickness="1"
+                            CornerRadius="6"
+                            FontSize="11"
+                            FontWeight="SemiBold"
+                            Padding="10,6" />
+                    <Button x:Name="CameraButton"
+                            Content="CAM: CHASE"
+                            Click="CameraCycle_Click"
+                            Foreground="#F8FAFC"
+                            Background="#CC0B0E14"
+                            BorderBrush="#33F8FAFC"
+                            BorderThickness="1"
+                            CornerRadius="6"
+                            FontSize="11"
+                            FontWeight="SemiBold"
+                            Padding="10,6" />
+                    <Button x:Name="WorldMapButton"
+                            Content="MAP [M]"
+                            Click="WorldMapToggle_Click"
+                            Foreground="#FBBF24"
+                            Background="#CC0B0E14"
+                            BorderBrush="#44FBBF24"
+                            BorderThickness="1"
+                            CornerRadius="6"
+                            FontSize="11"
+                            FontWeight="SemiBold"
+                            Padding="10,6" />
+                    <Button x:Name="DriveExitButton"
+                            Content="EXIT DRIVE"
+                            Click="DriveExit_Click"
+                            Foreground="#F8FAFC"
+                            Background="#D9E10600"
+                            BorderBrush="#44FFFFFF"
+                            BorderThickness="1"
+                            CornerRadius="6"
+                            FontSize="11"
+                            FontWeight="SemiBold"
+                            Padding="12,6" />
+                </StackPanel>
+
+                <!-- Bottom Left: Forza Horizon-Style Circular Tachometer & Speedometer -->
+                <Grid HorizontalAlignment="Left"
+                      VerticalAlignment="Bottom"
+                      Margin="20,0,0,20"
+                      Width="236"
+                      Height="236">
+                    <!-- Dial backdrop -->
+                    <Ellipse Width="228"
+                             Height="228"
+                             Fill="#CC0B0E14"
+                             Stroke="#33FFFFFF"
+                             StrokeThickness="1.5" />
+
+                    <!-- Background RPM Track Arc (-225 deg to +45 deg, 270 deg sweep) -->
+                    <Path Stroke="#26FFFFFF"
+                          StrokeThickness="10"
+                          StrokeStartLineCap="Round"
+                          StrokeEndLineCap="Round">
+                        <Path.Data>
+                            <PathGeometry>
+                                <PathFigure StartPoint="47.3,188.7" IsClosed="False">
+                                    <ArcSegment Point="188.7,188.7"
+                                                Size="100,100"
+                                                SweepDirection="Clockwise"
+                                                IsLargeArc="True" />
+                                </PathFigure>
+                            </PathGeometry>
+                        </Path.Data>
+                    </Path>
+
+                    <!-- Active RPM Arc (updated dynamically in code-behind) -->
+                    <Path x:Name="RpmArcPath"
+                          Stroke="#22D3EE"
+                          StrokeThickness="10"
+                          StrokeStartLineCap="Round"
+                          StrokeEndLineCap="Round">
+                        <Path.Data>
+                            <PathGeometry>
+                                <PathFigure StartPoint="47.3,188.7" IsClosed="False">
+                                    <ArcSegment x:Name="RpmArcSegment"
+                                                Point="47.3,188.7"
+                                                Size="100,100"
+                                                SweepDirection="Clockwise"
+                                                IsLargeArc="False" />
+                                </PathFigure>
+                            </PathGeometry>
+                        </Path.Data>
+                    </Path>
+
+                    <!-- RPM Tick Numbers 1-9 -->
+                    <Canvas Width="236" Height="236" IsHitTestVisible="False">
+                        <TextBlock Text="1" Canvas.Left="34" Canvas.Top="150" Foreground="#94A3B8" FontSize="10" FontWeight="Bold" />
+                        <TextBlock Text="2" Canvas.Left="24" Canvas.Top="108" Foreground="#94A3B8" FontSize="10" FontWeight="Bold" />
+                        <TextBlock Text="3" Canvas.Left="36" Canvas.Top="64" Foreground="#94A3B8" FontSize="10" FontWeight="Bold" />
+                        <TextBlock Text="4" Canvas.Left="70" Canvas.Top="32" Foreground="#94A3B8" FontSize="10" FontWeight="Bold" />
+                        <TextBlock Text="5" Canvas.Left="114" Canvas.Top="22" Foreground="#94A3B8" FontSize="10" FontWeight="Bold" />
+                        <TextBlock Text="6" Canvas.Left="158" Canvas.Top="32" Foreground="#94A3B8" FontSize="10" FontWeight="Bold" />
+                        <TextBlock Text="7" Canvas.Left="190" Canvas.Top="64" Foreground="#F59E0B" FontSize="10" FontWeight="Bold" />
+                        <TextBlock Text="8" Canvas.Left="202" Canvas.Top="108" Foreground="#EF4444" FontSize="10" FontWeight="Bold" />
+                        <TextBlock Text="9" Canvas.Left="192" Canvas.Top="150" Foreground="#EF4444" FontSize="10" FontWeight="Bold" />
+                    </Canvas>
+
+                    <!-- Center Digital Speed Readout + TC/ABS + Surface -->
+                    <StackPanel HorizontalAlignment="Center"
+                                VerticalAlignment="Center"
+                                Margin="0,4,0,0"
+                                Spacing="1">
+                        <TextBlock x:Name="SpeedText"
+                                   Text="0"
+                                   Foreground="#F8FAFC"
+                                   FontSize="50"
+                                   FontWeight="Bold"
+                                   LineHeight="50"
+                                   HorizontalAlignment="Center" />
+                        <TextBlock Text="KM/H"
+                                   Foreground="#94A3B8"
+                                   FontSize="10"
+                                   FontWeight="Bold"
+                                   CharacterSpacing="180"
+                                   HorizontalAlignment="Center" />
+                        <TextBlock x:Name="RpmValueText"
+                                   Text="950 RPM"
+                                   Foreground="#64748B"
+                                   FontSize="9"
+                                   FontWeight="SemiBold"
+                                   HorizontalAlignment="Center"
+                                   Margin="0,2,0,0" />
+                        <StackPanel Orientation="Horizontal" Spacing="6" HorizontalAlignment="Center" Margin="0,4,0,0">
+                            <Border x:Name="TcPill" Padding="5,1" CornerRadius="3" Background="#22FFFFFF">
+                                <TextBlock x:Name="TcText" Text="TC" Foreground="#64748B" FontSize="9" FontWeight="Bold" />
+                            </Border>
+                            <Border x:Name="AbsPill" Padding="5,1" CornerRadius="3" Background="#22FFFFFF">
+                                <TextBlock x:Name="AbsText" Text="ABS" Foreground="#64748B" FontSize="9" FontWeight="Bold" />
+                            </Border>
+                        </StackPanel>
+                        <TextBlock x:Name="SurfaceText"
+                                   Text="DRY ASPHALT"
+                                   Foreground="#22D3EE"
+                                   FontSize="9"
+                                   FontWeight="SemiBold"
+                                   CharacterSpacing="80"
+                                   HorizontalAlignment="Center"
+                                   Margin="0,3,0,0" />
+                    </StackPanel>
+
+                    <!-- Nested Circular Gear Indicator Badge on Lower-Right Rim -->
+                    <Border Width="48"
+                            Height="48"
+                            CornerRadius="24"
+                            Background="#E60F172A"
+                            BorderBrush="#6622D3EE"
+                            BorderThickness="2"
+                            HorizontalAlignment="Right"
+                            VerticalAlignment="Bottom"
+                            Margin="0,0,12,12">
+                        <TextBlock x:Name="GearText"
+                                   Text="1"
+                                   Foreground="#F8FAFC"
+                                   FontSize="24"
+                                   FontWeight="Bold"
+                                   HorizontalAlignment="Center"
+                                   VerticalAlignment="Center" />
+                    </Border>
+
+                    <!-- Launch Control / G-Force Pill -->
+                    <TextBlock x:Name="LaunchControlBadge"
+                               Text="LAUNCH READY"
+                               Foreground="#F59E0B"
+                               FontSize="10"
+                               FontWeight="Bold"
+                               Visibility="Collapsed"
+                               HorizontalAlignment="Center"
+                               VerticalAlignment="Bottom"
+                               Margin="0,0,0,12" />
+                    <TextBlock x:Name="GForceText"
+                               Text="0.0G · 0 KG DF"
+                               Foreground="#64748B"
+                               FontSize="9"
+                               FontWeight="SemiBold"
+                               HorizontalAlignment="Center"
+                               VerticalAlignment="Bottom"
+                               Margin="0,0,0,12" />
+                </Grid>
+
+                <!-- Bottom Right: Corner Mini-Map Radar + Controls Legend -->
+                <StackPanel HorizontalAlignment="Right"
+                            VerticalAlignment="Bottom"
+                            Margin="0,0,20,20"
+                            Spacing="8">
+                    <Border HorizontalAlignment="Right"
+                            Width="156"
+                            Height="156"
+                            CornerRadius="78"
+                            Background="#CC0B0E14"
+                            BorderBrush="#5522D3EE"
+                            BorderThickness="1.5">
+                        <Grid>
+                            <Grid.Clip>
+                                <RectangleGeometry Rect="0,0,156,156" />
+                            </Grid.Clip>
+                            <!-- Same topographic map bitmap, rotated so heading is up -->
+                            <Image x:Name="MiniMapImage"
+                                   Width="1024"
+                                   Height="1024"
+                                   Stretch="Fill"
+                                   HorizontalAlignment="Left"
+                                   VerticalAlignment="Top"
+                                   IsHitTestVisible="False">
+                                <Image.RenderTransform>
+                                    <CompositeTransform x:Name="MiniMapTransform" CenterX="0" CenterY="0" />
+                                </Image.RenderTransform>
+                            </Image>
+                            <Canvas Width="156" Height="156" IsHitTestVisible="False">
+                                <!-- Live car blip (fixed nose-up) -->
+                                <Polygon x:Name="MiniMapArrow"
+                                         Points="0,-10 7,7 0,3 -7,7"
+                                         Fill="#22D3EE"
+                                         Stroke="#FFFFFF"
+                                         StrokeThickness="1.2"
+                                         Canvas.Left="78"
+                                         Canvas.Top="78" />
+                            </Canvas>
+                            <TextBlock x:Name="RegionNameText"
+                                       Text="NW · GP CIRCUIT"
+                                       Foreground="#94A3B8"
+                                       FontSize="8"
+                                       FontWeight="Bold"
+                                       CharacterSpacing="80"
+                                       HorizontalAlignment="Center"
+                                       VerticalAlignment="Bottom"
+                                       Margin="0,0,0,10" />
+                        </Grid>
+                    </Border>
+
+                    <Border Padding="12,8"
+                            CornerRadius="8"
+                            Background="#990B0E14"
+                            BorderBrush="#22FFFFFF"
+                            BorderThickness="1">
+                        <TextBlock Text="WASD / ARROWS Drive · SPACE Handbrake · SHIFT/CTRL Gear · C Camera · B Mode · M Map · L Lights · R Reset · F3 Colliders"
+                                   Foreground="#94A3B8"
+                                   FontSize="11" />
+                    </Border>
+                </StackPanel>
+
+                <!-- M-Key Interactive 16km x 16km Open-World Map & 1-Click Fast Travel -->
+                <Grid x:Name="WorldMapOverlay"
+                      Visibility="Collapsed"
+                      Background="#E6050810">
+                    <Border HorizontalAlignment="Center"
+                            VerticalAlignment="Center"
+                            Padding="24"
+                            CornerRadius="16"
+                            Background="#0F172A"
+                            BorderBrush="#4422D3EE"
+                            BorderThickness="1.5">
+                        <StackPanel Spacing="14">
+                            <Grid>
+                                <StackPanel Spacing="2">
+                                    <TextBlock Text="16 KM × 16 KM CONNECTED OPEN WORLD"
+                                               Foreground="#22D3EE"
+                                               FontSize="11"
+                                               FontWeight="Bold"
+                                               CharacterSpacing="160" />
+                                    <TextBlock x:Name="WorldMapHintText"
+                                               Text="Click to set a GPS waypoint · Double-click to fast travel · Press M or Esc to resume"
+                                               Foreground="#94A3B8"
+                                               FontSize="12" />
+                                </StackPanel>
+                                <Button Content="CLOSE [M]"
+                                        Click="WorldMapToggle_Click"
+                                        HorizontalAlignment="Right"
+                                        Foreground="#F8FAFC"
+                                        Background="#1E293B"
+                                        BorderBrush="#33FFFFFF"
+                                        BorderThickness="1"
+                                        CornerRadius="6"
+                                        FontSize="11"
+                                        FontWeight="SemiBold"
+                                        Padding="10,5" />
+                            </Grid>
+
+                            <Grid Width="520" Height="520" CornerRadius="10">
+                                <Border CornerRadius="10"
+                                        Background="#0A1018"
+                                        BorderBrush="#4422D3EE"
+                                        BorderThickness="1">
+                                    <Image x:Name="WorldMapImage"
+                                           Width="520"
+                                           Height="520"
+                                           Stretch="Fill" />
+                                </Border>
+
+                                <!-- Click: set GPS waypoint · Double-click: fast travel -->
+                                <Canvas x:Name="WorldMapCanvas"
+                                        Width="520"
+                                        Height="520"
+                                        Background="Transparent"
+                                        PointerPressed="WorldMapCanvas_PointerPressed">
+                                    <!-- Glowing GPS navigation line -->
+                                    <Line x:Name="WorldMapGpsGlow"
+                                          Stroke="#FF3DC8FF"
+                                          StrokeThickness="8"
+                                          Opacity="0.30"
+                                          IsHitTestVisible="False" />
+                                    <Line x:Name="WorldMapGpsLine"
+                                          Stroke="#FF6EE7FF"
+                                          StrokeThickness="2.2"
+                                          StrokeDashArray="5,3"
+                                          IsHitTestVisible="False" />
+                                    <Ellipse x:Name="WorldMapGpsMarker"
+                                             Width="14"
+                                             Height="14"
+                                             Fill="#FF3DC8FF"
+                                             Stroke="#FFFFFFFF"
+                                             StrokeThickness="2"
+                                             Visibility="Collapsed"
+                                             IsHitTestVisible="False" />
+
+                                    <!-- Clickable landmark pins are generated in code -->
+                                    <Canvas x:Name="MapPinCanvas" Width="520" Height="520" />
+
+                                    <!-- Live Vehicle Arrow -->
+                                    <Polygon x:Name="WorldMapCarArrow"
+                                             Points="0,-10 7,8 0,4 -7,8"
+                                             Fill="#FBBF24"
+                                             Stroke="#FFFFFF"
+                                             StrokeThickness="1.5"
+                                             Canvas.Left="260"
+                                             Canvas.Top="260"
+                                             IsHitTestVisible="False">
+                                        <Polygon.RenderTransform>
+                                            <RotateTransform x:Name="WorldMapCarRotate" Angle="0" />
+                                        </Polygon.RenderTransform>
+                                    </Polygon>
+                                </Canvas>
+                            </Grid>
+
+                            <!-- Quick Landmark Fast Travel Buttons -->
+                            <StackPanel Orientation="Horizontal" Spacing="8" HorizontalAlignment="Center">
+                                <Button Content="GP Circuit" Click="FastTravelNw_Click" Background="#1E293B" Foreground="#4ADE80" FontSize="11" Padding="10,5" />
+                                <Button Content="Suspension Bridge" Click="FastTravelNe_Click" Background="#1E293B" Foreground="#38BDF8" FontSize="11" Padding="10,5" />
+                                <Button Content="Frozen Drift Lake" Click="FastTravelSe_Click" Background="#1E293B" Foreground="#E2E8F0" FontSize="11" Padding="10,5" />
+                                <Button Content="Desert Rock Arch" Click="FastTravelSw_Click" Background="#1E293B" Foreground="#FB923C" FontSize="11" Padding="10,5" />
+                            </StackPanel>
+                        </StackPanel>
+                    </Border>
+                </Grid>
+            </Grid>
+
+            <!-- Native DX12 Firing Range HUD -->
+            <Grid x:Name="RangeHud" Visibility="Collapsed" IsHitTestVisible="False">
+                <StackPanel HorizontalAlignment="Left" VerticalAlignment="Top" Margin="20,16,0,0" Spacing="8">
+                    <Border Padding="14,10" CornerRadius="8" Background="#B20B0E14" BorderBrush="#44F59E0B" BorderThickness="1">
+                        <StackPanel Spacing="4">
+                            <TextBlock x:Name="RangeWeaponText" Text="M4A1 · 5.56×45mm NATO" Foreground="#FBBF24" FontSize="12" FontWeight="Bold" CharacterSpacing="80" />
+                            <TextBlock x:Name="RangeStatusText" Text="25 / 50 / 100 M STEEL" Foreground="#E2E8F0" FontSize="11" />
+                        </StackPanel>
+                    </Border>
+                    <Border Padding="12,8" CornerRadius="8" Background="#990B0E14" BorderBrush="#33F59E0B" BorderThickness="1">
+                        <StackPanel Orientation="Horizontal" Spacing="10">
+                            <TextBlock Text="HITS" Foreground="#FBBF24" FontSize="10" FontWeight="Bold" CharacterSpacing="140" VerticalAlignment="Center" />
+                            <TextBlock x:Name="RangeHitsText" Text="0" Foreground="#F8FAFC" FontSize="14" FontWeight="Bold" VerticalAlignment="Center" />
+                            <TextBlock x:Name="RangeLastHitText" Text="" Foreground="#94A3B8" FontSize="11" VerticalAlignment="Center" />
+                        </StackPanel>
+                    </Border>
+                </StackPanel>
+
+                <StackPanel HorizontalAlignment="Right" VerticalAlignment="Top" Margin="0,16,20,0" Orientation="Horizontal" Spacing="8" IsHitTestVisible="True">
+                    <Button x:Name="RangeReloadButton" Content="RELOAD [R]" Click="RangeReload_Click" Foreground="#F8FAFC" Background="#CC0B0E14" BorderBrush="#33F8FAFC" BorderThickness="1" CornerRadius="6" FontSize="11" FontWeight="SemiBold" Padding="10,6" />
+                    <Button x:Name="RangeExitButton" Content="EXIT RANGE" Click="RangeExit_Click" Foreground="#F8FAFC" Background="#D9E10600" BorderBrush="#44FFFFFF" BorderThickness="1" CornerRadius="6" FontSize="11" FontWeight="SemiBold" Padding="12,6" />
+                </StackPanel>
+
+                <!-- Crosshair -->
+                <Grid HorizontalAlignment="Center" VerticalAlignment="Center" Width="80" Height="80">
+                    <Ellipse Width="44" Height="44" Stroke="#CCFBBF24" StrokeThickness="1.5" />
+                    <Rectangle Width="2" Height="12" Fill="#FBBF24" HorizontalAlignment="Center" VerticalAlignment="Top" Margin="0,2,0,0" />
+                    <Rectangle Width="2" Height="12" Fill="#FBBF24" HorizontalAlignment="Center" VerticalAlignment="Bottom" Margin="0,0,0,2" />
+                    <Rectangle Width="12" Height="2" Fill="#FBBF24" HorizontalAlignment="Left" VerticalAlignment="Center" Margin="2,0,0,0" />
+                    <Rectangle Width="12" Height="2" Fill="#FBBF24" HorizontalAlignment="Right" VerticalAlignment="Center" Margin="0,0,2,0" />
+                    <Ellipse Width="3" Height="3" Fill="#FBBF24" />
+                </Grid>
+
+                <!-- Bottom-right circular Ammo HUD -->
+                <Border HorizontalAlignment="Right" VerticalAlignment="Bottom" Margin="0,0,28,26"
+                        Width="182" Height="182" CornerRadius="91"
+                        Background="#C40B0E14" BorderBrush="#66FBBF24" BorderThickness="2">
+                    <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center" Spacing="1">
+                        <TextBlock Text="AMMO" Foreground="#94A3B8" FontSize="10" FontWeight="Bold" CharacterSpacing="160" HorizontalAlignment="Center" />
+                        <TextBlock x:Name="RangeAmmoText" Text="30" Foreground="#F8FAFC" FontSize="52" FontWeight="Black" HorizontalAlignment="Center" />
+                        <TextBlock x:Name="RangeCapacityText" Text="/ 30" Foreground="#FBBF24" FontSize="14" FontWeight="SemiBold" HorizontalAlignment="Center" />
+                        <Border Background="#33F8FAFC" CornerRadius="4" Padding="8,2" Margin="0,4,0,0">
+                            <TextBlock x:Name="RangeFireModeText" Text="SEMI · 800 RPM" Foreground="#CBD5E1" FontSize="10" FontWeight="SemiBold" HorizontalAlignment="Center" />
+                        </Border>
+                    </StackPanel>
+                </Border>
+            </Grid>
         </Grid>
     </Grid>
 </Window>

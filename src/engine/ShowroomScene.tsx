@@ -2363,8 +2363,8 @@ export const ShowroomScene: React.FC<ShowroomSceneProps> = ({
             captureStudioThumbnail(glbBuilt);
           }
         });
-      } catch {
-        // Keep procedural model cleanly if GLB parsing fails
+      } catch (err) {
+        console.error('[ShowroomScene] GLB load failed:', err);
       } finally {
         if (!cancelled) setGlbLoadStage(null);
       }

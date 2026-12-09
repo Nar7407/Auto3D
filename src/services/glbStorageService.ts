@@ -291,7 +291,8 @@ export async function addGlbVariant(
       }
       return nativeRecordToVariant(model);
     }
-    const saved = await uploadVaultBlob(vehicleId, blob, fileName, label, opts?.sourceType || 'upload');
+    const kind = opts?.vehicle && 'caliber' in opts.vehicle ? 'gun' : 'vehicle';
+    const saved = await uploadVaultBlob(vehicleId, blob, fileName, label, opts?.sourceType || 'upload', kind);
     return nativeRecordToVariant(saved);
   }
 

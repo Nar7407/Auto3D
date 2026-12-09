@@ -1,7 +1,9 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Box,
+  Car,
   Cpu,
+  Crosshair,
   Expand,
   Grid3x3,
   LayoutGrid,
@@ -14,11 +16,13 @@ import {
 } from 'lucide-react';
 import type {
   AIProviderConfig,
+  DomainMode,
   GlbVariant,
   VehicleCategory,
   VehicleSpec,
   ViewMode,
 } from '../types/vehicle';
+import { isGunSpec } from '../types/vehicle';
 
 interface TopHeaderProps {
   catalog: VehicleSpec[];
@@ -30,6 +34,8 @@ interface TopHeaderProps {
   isGenerating: boolean;
   aiConfig: AIProviderConfig;
   variantsByVehicle: Record<string, GlbVariant[]>;
+  domainMode: DomainMode;
+  onDomainModeChange: (mode: DomainMode) => void;
   onOpenDrawer: () => void;
   onOpenGarage: () => void;
   onSelectVehicle: (spec: VehicleSpec) => void;
@@ -97,6 +103,8 @@ export const TopHeader: React.FC<TopHeaderProps> = ({
   isGenerating,
   aiConfig,
   variantsByVehicle,
+  domainMode,
+  onDomainModeChange,
   onOpenDrawer,
   onOpenGarage,
   onSelectVehicle,
@@ -166,7 +174,9 @@ export const TopHeader: React.FC<TopHeaderProps> = ({
       return;
     }
 
-    onBuildCustom(trimmed);
+    if (domainMode === 'vehicle') {
+      onBuildCustom(trimmed);
+    }
     setQuery('');
   };
 
@@ -199,7 +209,11 @@ export const TopHeader: React.FC<TopHeaderProps> = ({
                 setQuery(e.target.value);
                 setDropdownOpen(true);
               }}
-              placeholder="Search (gtr, 911, supra) or @glb..."
+              placeholder={
+                domainMode === 'gun'
+                  ? 'Search firearms (m4, ak-47, glock...)'
+                  : 'Search (gtr, 911, supra) or @glb...'
+              }
               className="w-full min-w-0 bg-transparent px-2 text-xs sm:text-sm text-slate-100 placeholder:text-slate-500 focus:outline-none"
               aria-label="Search vehicles, auto-build specs, or run @glb command"
             />
@@ -208,7 +222,13 @@ export const TopHeader: React.FC<TopHeaderProps> = ({
               disabled={isGenerating}
               className="mr-1.5 px-2.5 h-7 rounded-lg bg-orange-500 hover:bg-orange-400 disabled:opacity-50 text-xs font-semibold text-slate-950 transition-colors shrink-0 whitespace-nowrap cursor-pointer"
             >
-              {isGlbCommand ? '@glb' : isGenerating ? 'Building...' : 'Build'}
+              {isGlbCommand
+                ? '@glb'
+                : isGenerating
+                  ? 'Building...'
+                  : domainMode === 'gun'
+                    ? 'Find'
+                    : 'Build'}
             </button>
           </form>
 
@@ -235,7 +255,7 @@ export const TopHeader: React.FC<TopHeaderProps> = ({
                 </button>
               )}
 
-              {!isGlbCommand && trimmed.length >= 2 && !hasExact && (
+              {!isGlbCommand && domainMode === 'vehicle' && trimmed.length >= 2 && !hasExact && (
                 <button
                   type="button"
                   onClick={() => handleSubmit()}
@@ -276,12 +296,12 @@ export const TopHeader: React.FC<TopHeaderProps> = ({
                         {item.name}
                       </div>
                       <div className="text-[11px] text-slate-400 truncate">
-                        {item.make} · {item.categoryLabel}
+                        {item.make} · {isGunSpec(item) ? item.caliber : item.categoryLabel}
                         {glbCount > 0 ? ` · ${glbCount}× GLB` : ''}
                       </div>
                     </div>
                     <span className="font-mono-num text-xs text-slate-300 tabular-nums shrink-0">
-                      {item.specs.hp} HP
+                      {isGunSpec(item) ? `${item.fireRateRpm} RPM` : `${item.specs.hp} HP`}
                     </span>
                   </button>
                 );
@@ -289,7 +309,9 @@ export const TopHeader: React.FC<TopHeaderProps> = ({
 
               {filtered.length === 0 && !isGlbCommand && trimmed.length < 2 && (
                 <div className="px-3 py-3 text-xs text-slate-400">
-                  Type any car or motorcycle (e.g. &ldquo;gtr&rdquo;, &ldquo;911&rdquo;) or type{' '}
+                  {domainMode === 'gun'
+                    ? 'Search a firearm (e.g. “m4”, “ak-47”, “glock”) or type '
+                    : 'Type any car or motorcycle (e.g. “gtr”, “911”) or type '}
                   <span className="font-mono-num text-sky-300">@glb</span> to attach a 3D model.
                 </div>
               )}
@@ -299,17 +321,21 @@ export const TopHeader: React.FC<TopHeaderProps> = ({
 
         {/* Items 3–10: Garage, Showcase, Wireframe, X-Ray, Exploded View, Shine/Unshine, +.glb, Settings */}
         <div className="flex items-center gap-1.5 ml-auto overflow-x-auto no-scrollbar flex-nowrap shrink-0 max-w-[calc(100vw-210px)] sm:max-w-none">
-          {/* 3. Garage Button Pill (with Vehicle Count Badge) */}
+          {/* 3. Garage / Armory Button Pill (with catalog count badge) */}
           <button
             type="button"
             onClick={onOpenGarage}
-            title="Open Forza-Style Visual Garage Gallery"
+            title={domainMode === 'gun' ? 'Open Forza-Style Visual Armory Gallery' : 'Open Forza-Style Visual Garage Gallery'}
             className="flex items-center gap-1.5 px-2.5 sm:px-3 h-10 rounded-xl bg-orange-500/16 hover:bg-orange-500/26 border border-orange-500/50 text-xs font-semibold text-orange-200 hover:text-white whitespace-nowrap shrink-0 backdrop-blur-md transition-colors cursor-pointer"
           >
-            <LayoutGrid className="w-3.5 h-3.5 text-orange-400 shrink-0" />
-            <span>Garage</span>
+            {domainMode === 'gun' ? (
+              <Crosshair className="w-3.5 h-3.5 text-orange-400 shrink-0" />
+            ) : (
+              <LayoutGrid className="w-3.5 h-3.5 text-orange-400 shrink-0" />
+            )}
+            <span>{domainMode === 'gun' ? 'Armory' : 'Garage'}</span>
             <span className="font-mono-num tabular-nums text-[11px] text-orange-300/90">
-              ({catalog.length}+)
+              ({catalog.length})
             </span>
           </button>
 
@@ -367,6 +393,38 @@ export const TopHeader: React.FC<TopHeaderProps> = ({
             <Expand className="w-3.5 h-3.5 shrink-0" />
             <span>Exploded View</span>
           </button>
+
+          {/* 7b. Global Vehicle | Gun mode pill */}
+          <div className="flex items-center p-1 h-10 rounded-xl bg-[#0d1119]/92 backdrop-blur-md border border-white/12 shrink-0">
+            <button
+              type="button"
+              onClick={() => onDomainModeChange('vehicle')}
+              aria-pressed={domainMode === 'vehicle'}
+              title="Vehicle mode — Garage, Showroom & Drive"
+              className={`flex items-center gap-1 h-8 px-2 rounded-lg text-[11px] font-bold uppercase tracking-wide whitespace-nowrap transition-colors cursor-pointer ${
+                domainMode === 'vehicle'
+                  ? 'bg-white text-slate-950'
+                  : 'text-slate-400 hover:text-white'
+              }`}
+            >
+              <Car className="w-3.5 h-3.5 shrink-0" />
+              <span className="hidden sm:inline">Vehicle</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => onDomainModeChange('gun')}
+              aria-pressed={domainMode === 'gun'}
+              title="Gun mode — Armory, Showroom & Firing Range"
+              className={`flex items-center gap-1 h-8 px-2 rounded-lg text-[11px] font-bold uppercase tracking-wide whitespace-nowrap transition-colors cursor-pointer ${
+                domainMode === 'gun'
+                  ? 'bg-amber-400 text-slate-950'
+                  : 'text-slate-400 hover:text-white'
+              }`}
+            >
+              <Crosshair className="w-3.5 h-3.5 shrink-0" />
+              <span className="hidden sm:inline">Gun</span>
+            </button>
+          </div>
 
           {/* 8. Shine / Unshine Toggle */}
           <button

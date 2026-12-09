@@ -120,6 +120,7 @@ function v(a: SeedArgs): VehicleSpec {
     a.paints.map((raw, idx) => normalizeOfficialPaint(raw, a.make, idx));
 
   return {
+    kind: 'vehicle',
     id: a.id,
     name: a.name,
     make: a.make,

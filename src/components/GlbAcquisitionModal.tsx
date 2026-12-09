@@ -1,5 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
+  ArrowLeft,
+  ArrowRight,
   Check,
   CheckCircle2,
   CheckSquare,
@@ -7,9 +9,11 @@ import {
   Download,
   ExternalLink,
   FolderDown,
+  Globe,
   Link2,
   Loader2,
   Pencil,
+  RotateCw,
   Search,
   Sparkles,
   Square,
@@ -18,6 +22,7 @@ import {
   UserCheck,
   X,
 } from 'lucide-react';
+import { invoke, isDesktop, onDesktopEvent } from '../services/desktopBridge';
 import { generateVehicleSpec } from '../services/aiVehicleGenerator';
 import {
   addGlbVariant,
@@ -38,12 +43,13 @@ import {
   searchSketchfabModels,
   type SketchfabModelCard,
 } from '../services/TextTo3DService';
-import type {
-  AIProviderConfig,
-  CreatorCredit,
-  GlbVariant,
-  TextTo3DConfig,
-  VehicleSpec,
+import {
+  isGunSpec,
+  type AIProviderConfig,
+  type CreatorCredit,
+  type GlbVariant,
+  type TextTo3DConfig,
+  type VehicleSpec,
 } from '../types/vehicle';
 
 interface GlbAcquisitionModalProps {
@@ -72,6 +78,120 @@ interface GlbAcquisitionModalProps {
 
 type ModalTab = 'upload' | 'creator' | 'sketchfab' | 'api';
 type CreatorCategoryFilter = 'all' | 'cars' | 'bikes';
+
+type SearchRepoId =
+  | 'sketchfab'
+  | 'polyhaven'
+  | 'polypizza'
+  | 'thingiverse'
+  | 'printables'
+  | 'blendswap'
+  | 'cgtrader'
+  | 'turbosquid'
+  | 'free3d'
+  | 'fab'
+  | 'myminifactory';
+
+interface SearchRepoConfig {
+  id: SearchRepoId;
+  label: string;
+  mode: 'api' | 'webview';
+  badge: string;
+  buildUrl: (query: string) => string;
+}
+
+const SEARCH_REPOS: SearchRepoConfig[] = [
+  {
+    id: 'sketchfab',
+    label: 'Sketchfab',
+    mode: 'api',
+    badge: 'API · .glb',
+    buildUrl: (q) => `https://sketchfab.com/search?q=${encodeURIComponent(q)}&type=models&features=downloadable`,
+  },
+  {
+    id: 'polyhaven',
+    label: 'Poly Haven',
+    mode: 'api',
+    badge: 'CC0 · No Account',
+    buildUrl: (q) => `https://polyhaven.com/models?s=${encodeURIComponent(q)}`,
+  },
+  {
+    id: 'polypizza',
+    label: 'Poly Pizza',
+    mode: 'api',
+    badge: 'Free · No Login',
+    buildUrl: (q) => (q.trim() ? `https://poly.pizza/search/${encodeURIComponent(q.trim())}` : 'https://poly.pizza/explore'),
+  },
+  {
+    id: 'thingiverse',
+    label: 'Thingiverse',
+    mode: 'webview',
+    badge: 'Free · CC',
+    buildUrl: (q) => `https://www.thingiverse.com/search?q=${encodeURIComponent(q)}&type=things&sort=relevant`,
+  },
+  {
+    id: 'printables',
+    label: 'Printables',
+    mode: 'webview',
+    badge: 'Free · STL/3MF',
+    buildUrl: (q) => `https://www.printables.com/search/models?q=${encodeURIComponent(q)}&ordering=popular`,
+  },
+  {
+    id: 'blendswap',
+    label: 'Blend Swap',
+    mode: 'webview',
+    badge: 'CC · Free',
+    buildUrl: (q) => `https://blendswap.com/search?keyword=${encodeURIComponent(q)}`,
+  },
+  {
+    id: 'cgtrader',
+    label: 'CGTrader',
+    mode: 'webview',
+    badge: 'Free Filter',
+    buildUrl: (q) => `https://www.cgtrader.com/free-3d-models?keywords=${encodeURIComponent(q)}`,
+  },
+  {
+    id: 'turbosquid',
+    label: 'TurboSquid',
+    mode: 'webview',
+    badge: 'Free Filter',
+    buildUrl: (q) => `https://www.turbosquid.com/Search/3D-Models/free/${encodeURIComponent(q.trim() || 'car')}`,
+  },
+  {
+    id: 'free3d',
+    label: 'Free3D',
+    mode: 'webview',
+    badge: 'Free Models',
+    buildUrl: (q) => `https://free3d.com/3d-models/${encodeURIComponent(q.trim() || 'car')}`,
+  },
+  {
+    id: 'fab',
+    label: 'Fab',
+    mode: 'webview',
+    badge: 'Free Filter',
+    buildUrl: (q) => `https://www.fab.com/search?q=${encodeURIComponent(q)}&is_free=1`,
+  },
+  {
+    id: 'myminifactory',
+    label: 'MyMiniFactory',
+    mode: 'webview',
+    badge: 'Free Filter',
+    buildUrl: (q) => `https://www.myminifactory.com/search/?query=${encodeURIComponent(q)}&price=free`,
+  },
+];
+
+interface UnifiedSearchCard {
+  repo: SearchRepoId;
+  id: string;
+  name: string;
+  author: string;
+  username: string;
+  license: string;
+  faceCount: number;
+  thumbnailUrl: string;
+  viewerUrl: string;
+  downloadUrl?: string | null;
+}
 
 const DEFAULT_CREATOR_URL = 'https://sketchfab.com/ddiaz-design/models';
 const DEFAULT_CREATOR_USERNAME = 'ddiaz-design';
@@ -143,13 +263,34 @@ export const GlbAcquisitionModal: React.FC<GlbAcquisitionModalProps> = ({
   const creatorAbortRef = useRef<AbortController | null>(null);
   const creatorFetchedOnceRef = useRef(false);
 
-  // Tab 3: Sketchfab Search
+  // Tab 3: Unified Search Hub (11 Repositories)
+  const [activeRepo, setActiveRepo] = useState<SearchRepoId>('sketchfab');
   const [sfQuery, setSfQuery] = useState(vehicle.name);
   const [sfToken, setSfToken] = useState(() => loadSketchfabToken());
   const [sfLoading, setSfLoading] = useState(false);
   const [sfDownloadingUid, setSfDownloadingUid] = useState<string | null>(null);
-  const [sfResults, setSfResults] = useState<SketchfabModelCard[]>([]);
+  const [sfResults, setSfResults] = useState<UnifiedSearchCard[]>([]);
+  const [selectedSearchIds, setSelectedSearchIds] = useState<Set<string>>(new Set());
+  const [batchDownloadBusy, setBatchDownloadBusy] = useState(false);
+  const [batchDownloadProgress, setBatchDownloadProgress] = useState<{
+    done: number;
+    total: number;
+    currentTitle: string;
+  } | null>(null);
   const [sfError, setSfError] = useState<string | null>(null);
+  const [browserUrl, setBrowserUrl] = useState('');
+  const [browserCanGoBack, setBrowserCanGoBack] = useState(false);
+  const [browserCanGoForward, setBrowserCanGoForward] = useState(false);
+  const [browserStatus, setBrowserStatus] = useState<{
+    state: 'idle' | 'downloading' | 'converting' | 'captured' | 'error';
+    fileName?: string;
+    error?: string;
+  } | null>(null);
+  const browserContainerRef = useRef<HTMLDivElement | null>(null);
+  const activeRepoConfig = useMemo(
+    () => SEARCH_REPOS.find((r) => r.id === activeRepo) || SEARCH_REPOS[0],
+    [activeRepo]
+  );
 
   // Tab 4: Text-to-3D API (Tripo3D / Meshy)
   const [apiBusy, setApiBusy] = useState(false);
@@ -169,13 +310,100 @@ export const GlbAcquisitionModal: React.FC<GlbAcquisitionModalProps> = ({
       setUploadSummary(null);
       setCustomLabel('');
       setEditingVariantId(null);
-      void runSketchfabSearch(q);
+      setSelectedSearchIds(new Set());
+      setBatchDownloadProgress(null);
+      setBrowserStatus(null);
+      if (activeRepoConfig.mode === 'api') {
+        void runUnifiedSearch(q, activeRepo);
+      }
     } else {
       creatorCancelRef.current = true;
       creatorAbortRef.current?.abort();
+      if (isDesktop) {
+        void invoke('repoBrowser.hide').catch(() => undefined);
+      }
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open, vehicle.id, initialQuery]);
+
+  // Listen for native batch download progress & embedded WebView2 Auto-Vault events
+  useEffect(() => {
+    if (!isDesktop) return;
+    return onDesktopEvent((message) => {
+      if (message.type === 'searchBatchProgress') {
+        const done = Number(message.done ?? 0);
+        const total = Number(message.total ?? 0);
+        const currentTitle = String(message.currentTitle ?? '');
+        setBatchDownloadProgress({ done, total, currentTitle });
+      } else if (message.type === 'repoBrowserEvent') {
+        const eventName = String(message.eventName ?? '');
+        const payload = (message.payload || {}) as Record<string, unknown>;
+        if (eventName === 'navigated') {
+          if (typeof payload.url === 'string') setBrowserUrl(payload.url);
+          setBrowserCanGoBack(Boolean(payload.canGoBack));
+          setBrowserCanGoForward(Boolean(payload.canGoForward));
+        } else if (eventName === 'navigating') {
+          if (typeof payload.url === 'string') setBrowserUrl(payload.url);
+        } else if (eventName === 'downloadStatus') {
+          const state = String(payload.state ?? 'idle') as
+            | 'idle'
+            | 'downloading'
+            | 'converting'
+            | 'captured'
+            | 'error';
+          setBrowserStatus({
+            state,
+            fileName: typeof payload.fileName === 'string' ? payload.fileName : undefined,
+            error: typeof payload.error === 'string' ? payload.error : undefined,
+          });
+        }
+      }
+    });
+  }, []);
+
+  // Sync embedded WebView2 pane bounds when a browser-based repository is active
+  useEffect(() => {
+    if (!isDesktop) return;
+    const shouldShow = open && tab === 'sketchfab' && activeRepoConfig.mode === 'webview';
+    if (!shouldShow) {
+      void invoke('repoBrowser.hide').catch(() => undefined);
+      return;
+    }
+
+    const el = browserContainerRef.current;
+    if (!el) return;
+
+    const targetUrl = activeRepoConfig.buildUrl(sfQuery);
+    setBrowserUrl(targetUrl);
+
+    const syncBounds = (navigate: boolean) => {
+      const rect = el.getBoundingClientRect();
+      if (rect.width < 40 || rect.height < 40) return;
+      const method = navigate ? 'repoBrowser.show' : 'repoBrowser.setBounds';
+      void invoke(method, {
+        x: Math.round(rect.left),
+        y: Math.round(rect.top),
+        width: Math.round(rect.width),
+        height: Math.round(rect.height),
+        url: targetUrl,
+        repoId: activeRepo,
+        vehicleId: vehicle.id,
+        kind: isGunSpec(vehicle) ? 'gun' : 'vehicle',
+      }).catch(() => undefined);
+    };
+
+    const raf = window.requestAnimationFrame(() => syncBounds(true));
+    const ro = new ResizeObserver(() => syncBounds(false));
+    ro.observe(el);
+    const onResize = () => syncBounds(false);
+    window.addEventListener('resize', onResize);
+
+    return () => {
+      window.cancelAnimationFrame(raf);
+      ro.disconnect();
+      window.removeEventListener('resize', onResize);
+    };
+  }, [open, tab, activeRepo, activeRepoConfig, vehicle, sfQuery]);
 
   // Auto-load full ddiaz-design downloadable library on first visit to Creator Studio tab
   useEffect(() => {
@@ -212,22 +440,93 @@ export const GlbAcquisitionModal: React.FC<GlbAcquisitionModalProps> = ({
 
   if (!open) return null;
 
-  const runSketchfabSearch = async (qStr: string) => {
+  const runUnifiedSearch = async (qStr: string, repoId: SearchRepoId = activeRepo) => {
+    const repo = SEARCH_REPOS.find((r) => r.id === repoId) || SEARCH_REPOS[0];
     const q = qStr.trim();
-    if (!q) return;
-    setSfLoading(true);
     setSfError(null);
+
+    if (repo.mode === 'webview') {
+      const targetUrl = repo.buildUrl(q || vehicle.name);
+      setBrowserUrl(targetUrl);
+      if (isDesktop && browserContainerRef.current) {
+        const rect = browserContainerRef.current.getBoundingClientRect();
+        void invoke('repoBrowser.show', {
+          x: Math.round(rect.left),
+          y: Math.round(rect.top),
+          width: Math.round(rect.width),
+          height: Math.round(rect.height),
+          url: targetUrl,
+          repoId: repo.id,
+          vehicleId: vehicle.id,
+          kind: isGunSpec(vehicle) ? 'gun' : 'vehicle',
+        }).catch(() => undefined);
+      }
+      return;
+    }
+
+    if (!q && repo.id === 'sketchfab') return;
+    setSfLoading(true);
+    setSelectedSearchIds(new Set());
     try {
-      const cards = await searchSketchfabModels(q);
-      setSfResults(cards);
-      if (cards.length === 0) {
-        setSfError('No downloadable models matched that query. Try a shorter model name or upload .glb files.');
+      if (isDesktop) {
+        const cards = await invoke<UnifiedSearchCard[]>('search.query', {
+          repo: repo.id,
+          query: q,
+          token: sfToken.trim(),
+        });
+        setSfResults(cards || []);
+        if (!cards || cards.length === 0) {
+          setSfError(`No downloadable models matched "${q}" on ${repo.label}.`);
+        }
+      } else if (repo.id === 'sketchfab') {
+        const cards = await searchSketchfabModels(q);
+        setSfResults(
+          cards.map((c) => ({
+            repo: 'sketchfab',
+            id: c.uid,
+            name: c.name,
+            author: c.author,
+            username: c.username,
+            license: c.license,
+            faceCount: c.faceCount,
+            thumbnailUrl: c.thumbnailUrl,
+            viewerUrl: c.viewerUrl,
+            downloadUrl: null,
+          }))
+        );
+        if (cards.length === 0) {
+          setSfError('No downloadable models matched that query. Try a shorter model name or upload .glb files.');
+        }
+      } else {
+        setSfResults([]);
+        setSfError(`${repo.label} native HttpClient search runs in the WinUI 3 Desktop app.`);
       }
     } catch (err) {
-      setSfError(err instanceof Error ? err.message : 'Sketchfab search failed.');
+      setSfError(err instanceof Error ? err.message : `${repo.label} search failed.`);
     } finally {
       setSfLoading(false);
     }
+  };
+
+  const handleSelectRepo = (repoId: SearchRepoId) => {
+    setActiveRepo(repoId);
+    setSfError(null);
+    setSelectedSearchIds(new Set());
+    setBatchDownloadProgress(null);
+    const repo = SEARCH_REPOS.find((r) => r.id === repoId);
+    if (repo?.mode === 'api') {
+      setSfResults([]);
+      void runUnifiedSearch(sfQuery, repoId);
+    }
+  };
+
+  const toggleSearchSelect = (cardKey: string) => {
+    setSelectedSearchIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(cardKey)) next.delete(cardKey);
+      else next.add(cardKey);
+      return next;
+    });
   };
 
   const handleLoadCreatorLibrary = async (rawInput: string) => {
@@ -401,6 +700,11 @@ export const GlbAcquisitionModal: React.FC<GlbAcquisitionModalProps> = ({
           workingCatalog = [res.targetVehicle, ...workingCatalog];
         }
         succeeded++;
+        onGlbAttached(
+          res.targetVehicle.id,
+          `Importing ${i + 1} of ${total}: ${card.name}`,
+          res.variantId
+        );
       } catch (err) {
         const msg = err instanceof Error ? err.message : 'Import error';
         if (msg.startsWith('NO_GLB_FORMAT:')) {
@@ -433,12 +737,44 @@ export const GlbAcquisitionModal: React.FC<GlbAcquisitionModalProps> = ({
     setCreatorBatchBusy(false);
   };
 
-  const handleSketchfabDownload = async (card: SketchfabModelCard) => {
+  const handleSingleSearchDownload = async (card: UnifiedSearchCard) => {
     if (sfToken.trim()) saveSketchfabToken(sfToken);
-    setSfDownloadingUid(card.uid);
+    const cardKey = `${card.repo}:${card.id}`;
+    setSfDownloadingUid(cardKey);
     setSfError(null);
     try {
-      const blob = await downloadSketchfabGlb(card.uid, sfToken, textTo3DConfig.corsProxyUrl);
+      if (isDesktop) {
+        const res = await invoke<{
+          succeeded: number;
+          failed: number;
+          models: Array<{ variantId: string; label: string }>;
+          errors: string[];
+        }>('search.downloadBatch', {
+          vehicleId: vehicle.id,
+          kind: isGunSpec(vehicle) ? 'gun' : 'vehicle',
+          token: sfToken.trim(),
+          items: [
+            {
+              repo: card.repo,
+              id: card.id,
+              name: card.name,
+              downloadUrl: card.downloadUrl ?? null,
+            },
+          ],
+        });
+        if (!res || res.succeeded === 0 || !res.models?.length) {
+          throw new Error(res?.errors?.[0] || 'Download failed.');
+        }
+        const added = res.models[0];
+        onGlbAttached(vehicle.id, `Added ${card.repo} variant "${added.label}"`, added.variantId);
+        onClose();
+        return;
+      }
+
+      if (card.repo !== 'sketchfab') {
+        throw new Error('Direct download requires the WinUI 3 Desktop app.');
+      }
+      const blob = await downloadSketchfabGlb(card.id, sfToken, textTo3DConfig.corsProxyUrl);
       if (!(await isValidGltfBlob(blob))) {
         throw new Error('Downloaded file was not a valid .glb binary.');
       }
@@ -449,7 +785,7 @@ export const GlbAcquisitionModal: React.FC<GlbAcquisitionModalProps> = ({
         viewerUrl: card.viewerUrl,
       };
       const created = await addGlbVariant(vehicle.id, blob, {
-        fileName: `${vehicle.id}-${card.uid.slice(0, 6)}.glb`,
+        fileName: `${vehicle.id}-${card.id.slice(0, 6)}.glb`,
         label: card.name.slice(0, 28),
         sourceType: 'sketchfab',
         polyCount: card.faceCount,
@@ -465,6 +801,57 @@ export const GlbAcquisitionModal: React.FC<GlbAcquisitionModalProps> = ({
       );
     } finally {
       setSfDownloadingUid(null);
+    }
+  };
+
+  const handleBatchSearchDownload = async () => {
+    const selected = sfResults.filter((c) => selectedSearchIds.has(`${c.repo}:${c.id}`));
+    if (selected.length === 0) return;
+    if (sfToken.trim()) saveSketchfabToken(sfToken);
+
+    setBatchDownloadBusy(true);
+    setSfError(null);
+    setBatchDownloadProgress({ done: 0, total: selected.length, currentTitle: selected[0].name });
+
+    try {
+      if (!isDesktop) {
+        throw new Error('Batch C# HttpClient download requires the WinUI 3 Desktop app.');
+      }
+
+      const res = await invoke<{
+        succeeded: number;
+        failed: number;
+        models: Array<{ variantId: string; label: string }>;
+        errors: string[];
+      }>('search.downloadBatch', {
+        vehicleId: vehicle.id,
+        kind: isGunSpec(vehicle) ? 'gun' : 'vehicle',
+        token: sfToken.trim(),
+        items: selected.map((c) => ({
+          repo: c.repo,
+          id: c.id,
+          name: c.name,
+          downloadUrl: c.downloadUrl ?? null,
+        })),
+      });
+
+      if (res.models?.length) {
+        const latest = res.models[res.models.length - 1];
+        onGlbAttached(
+          vehicle.id,
+          `Downloaded ${res.succeeded}/${selected.length} .glb variants into Vault`,
+          latest.variantId
+        );
+      }
+      if (res.failed > 0 && res.errors?.length) {
+        setSfError(`${res.failed} failed: ${res.errors[0]}`);
+      } else {
+        setSelectedSearchIds(new Set());
+      }
+    } catch (err) {
+      setSfError(err instanceof Error ? err.message : 'Batch download failed.');
+    } finally {
+      setBatchDownloadBusy(false);
     }
   };
 
@@ -654,7 +1041,7 @@ export const GlbAcquisitionModal: React.FC<GlbAcquisitionModalProps> = ({
             }`}
           >
             <Search className="w-3.5 h-3.5" />
-            <span>Sketchfab Search</span>
+            <span>Search</span>
           </button>
           <button
             type="button"
@@ -1123,7 +1510,7 @@ export const GlbAcquisitionModal: React.FC<GlbAcquisitionModalProps> = ({
                     >
                       {selectedVisibleCount === filteredCreatorCards.length && filteredCreatorCards.length > 0
                         ? 'Clear Selection'
-                        : 'Select Visible'}
+                        : 'Select All'}
                     </button>
                   </div>
                 </div>
@@ -1267,11 +1654,12 @@ export const GlbAcquisitionModal: React.FC<GlbAcquisitionModalProps> = ({
           )}
 
           {tab === 'sketchfab' && (
-            <>
+            <div className="flex flex-col gap-3 h-full">
+              {/* Unified Search Input */}
               <form
                 onSubmit={(e) => {
                   e.preventDefault();
-                  void runSketchfabSearch(sfQuery);
+                  void runUnifiedSearch(sfQuery, activeRepo);
                 }}
                 className="flex gap-2"
               >
@@ -1279,103 +1667,328 @@ export const GlbAcquisitionModal: React.FC<GlbAcquisitionModalProps> = ({
                   type="text"
                   value={sfQuery}
                   onChange={(e) => setSfQuery(e.target.value)}
-                  placeholder="Search Sketchfab downloadable 3D vehicles..."
+                  placeholder={`Search ${activeRepoConfig.label} free 3D models (${isGunSpec(vehicle) ? 'weapons' : 'vehicles'})...`}
                   className="flex-1 h-9 px-3 rounded-xl bg-[#090c14] border border-white/14 text-xs sm:text-sm text-white focus:outline-none focus:border-orange-500"
                 />
                 <button
                   type="submit"
                   disabled={sfLoading}
-                  className="px-4 h-9 rounded-xl bg-orange-500 hover:bg-orange-400 disabled:opacity-50 text-xs font-bold text-slate-950 cursor-pointer shrink-0"
+                  className="px-4 h-9 rounded-xl bg-orange-500 hover:bg-orange-400 disabled:opacity-50 text-xs font-bold text-slate-950 cursor-pointer shrink-0 flex items-center gap-1.5"
                 >
-                  {sfLoading ? 'Searching...' : 'Search'}
+                  <Search className="w-3.5 h-3.5" />
+                  <span>{sfLoading ? 'Searching...' : 'Search'}</span>
                 </button>
               </form>
 
-              <div className="flex flex-col sm:flex-row sm:items-center gap-2 p-2.5 rounded-xl bg-[#090c14] border border-white/10">
-                <span className="text-[11px] text-slate-400 shrink-0">
-                  Sketchfab API Token (1-Click .glb):
-                </span>
-                <input
-                  type="password"
-                  value={sfToken}
-                  onChange={(e) => {
-                    setSfToken(e.target.value);
-                    saveSketchfabToken(e.target.value);
-                  }}
-                  placeholder="Optional free token from sketchfab.com/settings/password"
-                  className="flex-1 h-7 px-2.5 rounded-lg bg-white/[0.04] border border-white/10 text-xs text-slate-100 placeholder:text-slate-500 focus:outline-none focus:border-orange-500"
-                />
-                <a
-                  href={`https://sketchfab.com/search?q=${encodeURIComponent(sfQuery)}&type=models&features=downloadable`}
-                  target="_blank"
-                  rel="noreferrer"
-                  className="text-[11px] text-sky-400 hover:text-sky-300 flex items-center gap-1 shrink-0"
-                >
-                  <span>Sketchfab Web</span>
-                  <ExternalLink className="w-3 h-3" />
-                </a>
+              {/* Selectable 11-Platform Repository Strip directly under Search input */}
+              <div className="flex items-center gap-1.5 overflow-x-auto pb-1">
+                {SEARCH_REPOS.map((repo) => {
+                  const selected = repo.id === activeRepo;
+                  return (
+                    <button
+                      key={repo.id}
+                      type="button"
+                      onClick={() => handleSelectRepo(repo.id)}
+                      title={`${repo.label} (${repo.badge})`}
+                      className={`px-2.5 h-7 rounded-lg text-[11px] font-semibold whitespace-nowrap shrink-0 border transition-colors cursor-pointer flex items-center gap-1.5 ${
+                        selected
+                          ? 'bg-orange-500 text-slate-950 border-orange-400'
+                          : 'bg-[#090c14] text-slate-300 border-white/10 hover:border-white/25 hover:text-white'
+                      }`}
+                    >
+                      <span>{repo.label}</span>
+                      <span
+                        className={`text-[9px] px-1 py-0.2 rounded ${
+                          selected
+                            ? 'bg-black/20 text-slate-950'
+                            : repo.mode === 'api'
+                              ? 'bg-emerald-500/15 text-emerald-300'
+                              : 'bg-sky-500/15 text-sky-300'
+                        }`}
+                      >
+                        {repo.mode === 'api' ? 'API' : 'WEB'}
+                      </span>
+                    </button>
+                  );
+                })}
               </div>
 
-              {sfError && (
-                <div className="p-3 rounded-xl bg-amber-500/12 border border-amber-400/35 text-xs text-amber-200">
-                  {sfError}
-                </div>
-              )}
-
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                {sfResults.map((card) => (
-                  <div
-                    key={card.uid}
-                    className="rounded-xl bg-[#090c14] border border-white/10 overflow-hidden flex flex-col"
-                  >
-                    <div className="h-28 bg-slate-900 relative overflow-hidden">
-                      {card.thumbnailUrl ? (
-                        <img
-                          src={card.thumbnailUrl}
-                          alt={card.name}
-                          className="w-full h-full object-cover"
+              {activeRepoConfig.mode === 'api' ? (
+                <>
+                  {/* Provider Info / Sketchfab Token + Multi-Select Batch Toolbar */}
+                  <div className="flex flex-col sm:flex-row sm:items-center gap-2 p-2.5 rounded-xl bg-[#090c14] border border-white/10">
+                    {activeRepo === 'sketchfab' ? (
+                      <>
+                        <span className="text-[11px] text-slate-400 shrink-0">
+                          Sketchfab Token:
+                        </span>
+                        <input
+                          type="password"
+                          value={sfToken}
+                          onChange={(e) => {
+                            setSfToken(e.target.value);
+                            saveSketchfabToken(e.target.value);
+                          }}
+                          placeholder="Optional free token from sketchfab.com/settings/password"
+                          className="flex-1 h-7 px-2.5 rounded-lg bg-white/[0.04] border border-white/10 text-xs text-slate-100 placeholder:text-slate-500 focus:outline-none focus:border-orange-500"
                         />
-                      ) : (
-                        <div className="w-full h-full flex items-center justify-center text-xs text-slate-500">
-                          3D Preview
-                        </div>
-                      )}
-                      <span className="absolute bottom-1.5 right-1.5 px-1.5 py-0.5 rounded bg-black/75 font-mono-num text-[10px] text-slate-200">
-                        {(card.faceCount / 1000).toFixed(1)}k faces
-                      </span>
-                    </div>
-                    <div className="p-2.5 flex-1 flex flex-col justify-between gap-2">
-                      <div>
-                        <div className="text-xs font-semibold text-white truncate">{card.name}</div>
-                        <div className="text-[11px] text-slate-400 truncate">
-                          by @{card.username || card.author} · {card.license}
-                        </div>
+                      </>
+                    ) : (
+                      <div className="flex-1 flex items-center gap-2 text-[11px] text-emerald-300">
+                        <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
+                        <span>
+                          {activeRepoConfig.label} ({activeRepoConfig.badge}) — Direct C# HttpClient .glb download into Vault
+                        </span>
                       </div>
-                      <div className="flex items-center gap-1.5">
+                    )}
+                    <a
+                      href={activeRepoConfig.buildUrl(sfQuery)}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="text-[11px] text-sky-400 hover:text-sky-300 flex items-center gap-1 shrink-0"
+                    >
+                      <span>{activeRepoConfig.label} Web</span>
+                      <ExternalLink className="w-3 h-3" />
+                    </a>
+                  </div>
+
+                  {/* Multi-select batch action bar */}
+                  {sfResults.length > 0 && (
+                    <div className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 rounded-xl bg-[#090c14] border border-white/10 text-xs">
+                      <div className="flex items-center gap-3">
                         <button
                           type="button"
-                          disabled={sfDownloadingUid === card.uid}
-                          onClick={() => void handleSketchfabDownload(card)}
-                          className="flex-1 h-7 rounded-lg bg-orange-500/90 hover:bg-orange-400 disabled:opacity-50 text-[11px] font-bold text-slate-950 flex items-center justify-center gap-1 cursor-pointer"
+                          onClick={() => {
+                            if (selectedSearchIds.size === sfResults.length) {
+                              setSelectedSearchIds(new Set());
+                            } else {
+                              setSelectedSearchIds(new Set(sfResults.map((c) => `${c.repo}:${c.id}`)));
+                            }
+                          }}
+                          className="text-sky-400 hover:text-sky-300 font-semibold cursor-pointer"
                         >
-                          <Download className="w-3 h-3" />
-                          <span>{sfDownloadingUid === card.uid ? 'Loading...' : 'Add Variant .glb'}</span>
+                          {selectedSearchIds.size === sfResults.length ? 'Clear Selection' : 'Select All'}
                         </button>
+                        <span className="text-slate-400 font-mono-num">
+                          {selectedSearchIds.size} of {sfResults.length} selected
+                        </span>
+                      </div>
+                      <button
+                        type="button"
+                        disabled={selectedSearchIds.size === 0 || batchDownloadBusy}
+                        onClick={() => void handleBatchSearchDownload()}
+                        className="px-3 h-7.5 rounded-lg bg-emerald-500 hover:bg-emerald-400 disabled:opacity-40 text-[11px] font-bold text-slate-950 flex items-center gap-1.5 cursor-pointer"
+                      >
+                        <FolderDown className="w-3.5 h-3.5" />
+                        <span>
+                          {batchDownloadBusy
+                            ? `Downloading ${batchDownloadProgress?.done ?? 0}/${batchDownloadProgress?.total ?? selectedSearchIds.size}...`
+                            : `Download Selected (${selectedSearchIds.size})`}
+                        </span>
+                      </button>
+                    </div>
+                  )}
+
+                  {batchDownloadBusy && batchDownloadProgress && (
+                    <div className="space-y-1 px-1">
+                      <div className="flex items-center justify-between text-[11px] text-emerald-300">
+                        <span className="truncate">Saving to Vault: {batchDownloadProgress.currentTitle}</span>
+                        <span className="font-mono-num">
+                          {batchDownloadProgress.done}/{batchDownloadProgress.total}
+                        </span>
+                      </div>
+                      <div className="w-full h-1.5 rounded-full bg-white/10 overflow-hidden">
+                        <div
+                          className="h-full bg-emerald-400 transition-[width] duration-200"
+                          style={{
+                            width: `${Math.round(
+                              (batchDownloadProgress.done / Math.max(1, batchDownloadProgress.total)) * 100
+                            )}%`,
+                          }}
+                        />
+                      </div>
+                    </div>
+                  )}
+
+                  {sfError && (
+                    <div className="p-3 rounded-xl bg-amber-500/12 border border-amber-400/35 text-xs text-amber-200">
+                      {sfError}
+                    </div>
+                  )}
+
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                    {sfResults.map((card) => {
+                      const cardKey = `${card.repo}:${card.id}`;
+                      const isSelected = selectedSearchIds.has(cardKey);
+                      const isBusy = sfDownloadingUid === cardKey;
+                      return (
+                        <div
+                          key={cardKey}
+                          className={`rounded-xl bg-[#090c14] border overflow-hidden flex flex-col transition-colors ${
+                            isSelected
+                              ? 'border-emerald-400/75 ring-1 ring-emerald-400/30'
+                              : 'border-white/10'
+                          }`}
+                        >
+                          <div className="h-28 bg-slate-900 relative overflow-hidden">
+                            {card.thumbnailUrl ? (
+                              <img
+                                src={card.thumbnailUrl}
+                                alt={card.name}
+                                className="w-full h-full object-cover"
+                              />
+                            ) : (
+                              <div className="w-full h-full flex items-center justify-center text-xs text-slate-500">
+                                3D Preview
+                              </div>
+                            )}
+                            <button
+                              type="button"
+                              onClick={() => toggleSearchSelect(cardKey)}
+                              aria-label={`Select ${card.name}`}
+                              className={`absolute top-1.5 right-1.5 w-6 h-6 rounded-md border flex items-center justify-center transition-colors cursor-pointer ${
+                                isSelected
+                                  ? 'bg-emerald-500 border-emerald-300 text-slate-950'
+                                  : 'bg-black/70 border-white/25 text-slate-200 hover:border-emerald-400'
+                              }`}
+                            >
+                              {isSelected && <Check className="w-3.5 h-3.5 stroke-[3]" />}
+                            </button>
+                            <span className="absolute top-1.5 left-1.5 px-1.5 py-0.5 rounded bg-black/75 border border-white/10 text-[9px] font-medium text-emerald-200 max-w-[68%] truncate">
+                              {card.license}
+                            </span>
+                            {card.faceCount > 0 && (
+                              <span className="absolute bottom-1.5 right-1.5 px-1.5 py-0.5 rounded bg-black/75 font-mono-num text-[10px] text-slate-200">
+                                {(card.faceCount / 1000).toFixed(1)}k faces
+                              </span>
+                            )}
+                          </div>
+                          <div className="p-2.5 flex-1 flex flex-col justify-between gap-2">
+                            <div>
+                              <div className="text-xs font-semibold text-white truncate" title={card.name}>
+                                {card.name}
+                              </div>
+                              <div className="text-[11px] text-slate-400 truncate">
+                                by @{card.username || card.author}
+                              </div>
+                            </div>
+                            <div className="flex items-center gap-1.5">
+                              <button
+                                type="button"
+                                disabled={isBusy || batchDownloadBusy}
+                                onClick={() => void handleSingleSearchDownload(card)}
+                                className="flex-1 h-7 rounded-lg bg-orange-500/90 hover:bg-orange-400 disabled:opacity-50 text-[11px] font-bold text-slate-950 flex items-center justify-center gap-1 cursor-pointer"
+                              >
+                                <Download className="w-3 h-3" />
+                                <span>{isBusy ? 'Saving...' : 'Add Variant .glb'}</span>
+                              </button>
+                              <a
+                                href={card.viewerUrl}
+                                target="_blank"
+                                rel="noreferrer"
+                                title={`Open on ${activeRepoConfig.label}`}
+                                className="w-7 h-7 rounded-lg bg-white/[0.06] hover:bg-white/12 flex items-center justify-center text-slate-300"
+                              >
+                                <ExternalLink className="w-3.5 h-3.5" />
+                              </a>
+                            </div>
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                </>
+              ) : (
+                /* Embedded WebView2 Free-Filter Browser + Auto-Vault Capture */
+                <div className="flex flex-col gap-2 flex-1 min-h-[420px]">
+                  <div className="flex items-center gap-1.5 p-2 rounded-xl bg-[#090c14] border border-white/10">
+                    <button
+                      type="button"
+                      disabled={!browserCanGoBack}
+                      onClick={() => void invoke('repoBrowser.back')}
+                      title="Back"
+                      className="w-7 h-7 rounded-lg bg-white/[0.06] hover:bg-white/12 disabled:opacity-35 flex items-center justify-center text-slate-200 cursor-pointer"
+                    >
+                      <ArrowLeft className="w-3.5 h-3.5" />
+                    </button>
+                    <button
+                      type="button"
+                      disabled={!browserCanGoForward}
+                      onClick={() => void invoke('repoBrowser.forward')}
+                      title="Forward"
+                      className="w-7 h-7 rounded-lg bg-white/[0.06] hover:bg-white/12 disabled:opacity-35 flex items-center justify-center text-slate-200 cursor-pointer"
+                    >
+                      <ArrowRight className="w-3.5 h-3.5" />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => void invoke('repoBrowser.reload')}
+                      title="Reload"
+                      className="w-7 h-7 rounded-lg bg-white/[0.06] hover:bg-white/12 flex items-center justify-center text-slate-200 cursor-pointer"
+                    >
+                      <RotateCw className="w-3.5 h-3.5" />
+                    </button>
+                    <div className="flex-1 px-2.5 h-7 rounded-lg bg-white/[0.04] border border-white/8 flex items-center gap-1.5 min-w-0">
+                      <Globe className="w-3 h-3 text-sky-400 shrink-0" />
+                      <span className="text-[11px] font-mono-num text-slate-300 truncate">
+                        {browserUrl || activeRepoConfig.buildUrl(sfQuery)}
+                      </span>
+                    </div>
+                    <span
+                      className={`px-2 h-7 rounded-lg text-[10px] font-semibold flex items-center gap-1 shrink-0 border ${
+                        browserStatus?.state === 'error'
+                          ? 'bg-red-500/15 border-red-400/40 text-red-200'
+                          : browserStatus?.state === 'captured'
+                            ? 'bg-emerald-500/20 border-emerald-400/45 text-emerald-200'
+                            : browserStatus?.state === 'downloading' || browserStatus?.state === 'converting'
+                              ? 'bg-amber-500/20 border-amber-400/45 text-amber-200'
+                              : 'bg-sky-500/12 border-sky-400/30 text-sky-200'
+                      }`}
+                    >
+                      {browserStatus?.state === 'downloading' && `Downloading ${browserStatus.fileName}...`}
+                      {browserStatus?.state === 'converting' && `Converting ${browserStatus.fileName} -> .glb...`}
+                      {browserStatus?.state === 'captured' && `Captured ${browserStatus.fileName}!`}
+                      {browserStatus?.state === 'error' && (browserStatus.error || 'Capture error')}
+                      {(!browserStatus || browserStatus.state === 'idle') &&
+                        'Auto-Vault Ready (.glb/.gltf/.stl/.obj/.zip)'}
+                    </span>
+                    <a
+                      href={browserUrl || activeRepoConfig.buildUrl(sfQuery)}
+                      target="_blank"
+                      rel="noreferrer"
+                      title={`Open ${activeRepoConfig.label} externally`}
+                      className="w-7 h-7 rounded-lg bg-white/[0.06] hover:bg-white/12 flex items-center justify-center text-slate-300 shrink-0"
+                    >
+                      <ExternalLink className="w-3.5 h-3.5" />
+                    </a>
+                  </div>
+
+                  <div
+                    ref={browserContainerRef}
+                    className="flex-1 min-h-[380px] rounded-xl border border-white/12 bg-[#090c14] flex items-center justify-center text-xs text-slate-400"
+                  >
+                    {isDesktop ? (
+                      <span>Loading embedded {activeRepoConfig.label} browser...</span>
+                    ) : (
+                      <div className="p-6 text-center space-y-2">
+                        <p>
+                          Embedded WebView2 Auto-Vault browser is active in the WinUI 3 Desktop app.
+                        </p>
                         <a
-                          href={card.viewerUrl}
+                          href={activeRepoConfig.buildUrl(sfQuery)}
                           target="_blank"
                           rel="noreferrer"
-                          title="Open on Sketchfab"
-                          className="w-7 h-7 rounded-lg bg-white/[0.06] hover:bg-white/12 flex items-center justify-center text-slate-300"
+                          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-orange-500 text-slate-950 font-bold"
                         >
+                          <span>Open {activeRepoConfig.label} Free Search</span>
                           <ExternalLink className="w-3.5 h-3.5" />
                         </a>
                       </div>
-                    </div>
+                    )}
                   </div>
-                ))}
-              </div>
-            </>
+                </div>
+              )}
+            </div>
           )}
 
           {tab === 'api' && (

@@ -80,7 +80,40 @@ export type DriveWeatherId =
 
 export type StudioRigId = 'obsidian' | 'daylight' | 'golden_hangar';
 
-export type ShowroomCameraPreset = 'front34' | 'side' | 'rear' | 'top' | 'wheel';
+export type ShowroomCameraPreset =
+  | 'front34'
+  | 'side'
+  | 'rear'
+  | 'top'
+  | 'wheel'
+  | 'gun34'
+  | 'gunLeft'
+  | 'gunMuzzle'
+  | 'gunReceiver'
+  | 'gunMagazine';
+
+/** Global app domain: vehicle showroom or firearm armory. */
+export type DomainMode = 'vehicle' | 'gun';
+
+export type GunPlatform = 'AR' | 'AK' | 'BATTLE_RIFLE' | 'PISTOL' | 'ANTI_MATERIAL' | 'SHOTGUN';
+
+export interface GunPartInfo {
+  key: string;
+  title: string;
+  subsystem: string;
+  material: string;
+  weightG: number;
+  spec: string;
+  notes: string;
+}
+
+export interface GunInternals {
+  bcg: string;
+  firingPin: string;
+  gasSystem: string;
+  recoilSpring: string;
+  magazineStack: string;
+}
 
 export type WireframeSubMode = 'cad' | 'zebra' | 'aero';
 
@@ -165,7 +198,21 @@ export interface VehicleVisualDNA {
   };
 }
 
-export type GlbVariantSource = 'builtin' | 'upload' | 'sketchfab' | 'ai';
+export type GlbVariantSource =
+  | 'builtin'
+  | 'upload'
+  | 'sketchfab'
+  | 'polyhaven'
+  | 'polypizza'
+  | 'thingiverse'
+  | 'printables'
+  | 'blendswap'
+  | 'cgtrader'
+  | 'turbosquid'
+  | 'free3d'
+  | 'fab'
+  | 'myminifactory'
+  | 'ai';
 
 export interface CreatorCredit {
   author: string;
@@ -230,6 +277,8 @@ export interface VehicleDimensions {
 }
 
 export interface VehicleSpec {
+  /** Domain discriminator; absent/'' means a vehicle. */
+  kind?: 'vehicle' | 'gun';
   id: string;
   name: string;
   make: string;
@@ -260,6 +309,30 @@ export interface VehicleSpec {
   };
   paints: OfficialPaintOption[];
   trims: TrimOption[];
+}
+
+/**
+ * Firearm catalog entry. Extends the shared showroom shape so the existing
+ * catalog/selection plumbing keeps working, while `kind` plus the ballistic
+ * payload let Gun Mode branch cleanly.
+ */
+export interface GunSpec extends VehicleSpec {
+  kind: 'gun';
+  platform: GunPlatform;
+  caliber: string;
+  fireRateRpm: number;
+  muzzleVelocity: number;
+  weightKg: number;
+  action: string;
+  barrelLength: string;
+  capacity: number;
+  effectiveRange: string;
+  parts: GunPartInfo[];
+  internals: GunInternals;
+}
+
+export function isGunSpec(spec: VehicleSpec | null | undefined): spec is GunSpec {
+  return Boolean(spec && spec.kind === 'gun');
 }
 
 export interface EffectiveSpecs {

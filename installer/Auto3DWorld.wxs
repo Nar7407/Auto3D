@@ -1,0 +1,58 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Wix xmlns="http://wixtoolset.org/schemas/v4/wxs">
+  <Package
+      Name="Auto 3D World"
+      Manufacturer="Auto 3D World"
+      Version="1.0.0"
+      Language="1033"
+      UpgradeCode="3EDCA70B-3424-4B42-8ED6-E43F77BF8FA6"
+      InstallerVersion="500"
+      Compressed="yes"
+      Scope="perUser">
+
+    <MajorUpgrade DowngradeErrorMessage="A newer version of Auto 3D World is already installed." />
+    <MediaTemplate EmbedCab="yes" />
+
+    <StandardDirectory Id="LocalAppDataFolder">
+      <Directory Id="ProgramsFolder" Name="Programs">
+        <Directory Id="INSTALLFOLDER" Name="Auto3DWorld" />
+      </Directory>
+    </StandardDirectory>
+
+    <StandardDirectory Id="DesktopFolder" />
+
+    <StandardDirectory Id="ProgramMenuFolder">
+      <Directory Id="AppMenuFolder" Name="Auto 3D World" />
+    </StandardDirectory>
+
+    <ComponentGroup Id="AppFiles" Directory="INSTALLFOLDER">
+      <Files Include="!(bindpath.payload)\**" />
+    </ComponentGroup>
+
+    <ComponentGroup Id="Shortcuts" Directory="INSTALLFOLDER">
+      <Component Id="DesktopShortcut" Guid="*">
+        <Shortcut
+            Id="DesktopLnk"
+            Directory="DesktopFolder"
+            Name="Auto 3D World"
+            Target="[INSTALLFOLDER]Auto3DWorld.exe"
+            WorkingDirectory="INSTALLFOLDER" />
+        <RegistryValue Root="HKCU" Key="Software\Auto3DWorld" Name="DesktopShortcut" Type="integer" Value="1" KeyPath="yes" />
+      </Component>
+      <Component Id="StartMenuShortcut" Guid="*">
+        <Shortcut
+            Id="StartMenuLnk"
+            Directory="AppMenuFolder"
+            Name="Auto 3D World"
+            Target="[INSTALLFOLDER]Auto3DWorld.exe"
+            WorkingDirectory="INSTALLFOLDER" />
+        <RegistryValue Root="HKCU" Key="Software\Auto3DWorld" Name="StartMenuShortcut" Type="integer" Value="1" KeyPath="yes" />
+      </Component>
+    </ComponentGroup>
+
+    <Feature Id="Main" Title="Auto 3D World" Level="1">
+      <ComponentGroupRef Id="AppFiles" />
+      <ComponentGroupRef Id="Shortcuts" />
+    </Feature>
+  </Package>
+</Wix>

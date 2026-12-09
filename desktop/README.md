@@ -27,6 +27,30 @@ The build is self-contained, so the target machine needs neither the .NET
 runtime nor the Windows App SDK runtime pre-installed. WebView2 itself must be
 present (it ships with Windows 11).
 
+## Install on this PC
+
+Build the per-user Windows Installer:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File installer\build-installer.ps1
+```
+
+That produces `installer\Auto3DWorld.msi`. Double-click it, or install silently:
+
+```powershell
+msiexec /i installer\Auto3DWorld.msi /qn
+```
+
+It installs to `%LocalAppData%\Programs\Auto3DWorld` (no administrator prompt)
+and creates **Auto 3D World** shortcuts on the Desktop and in the Start Menu.
+Uninstall it from Settings → Apps → Installed apps whenever you want.
+
+The MSI needs WiX v5, which is free (v7 now requires the OSMF EULA):
+
+```powershell
+.tools\dotnet\dotnet.exe tool install --tool-path .tools\wix wix --version 5.0.2
+```
+
 ## Runtime locations
 
 - Vault models: `%LocalAppData%\Auto3DWorld\Models\<vehicleId>\<variantId>.glb`

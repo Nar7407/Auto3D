@@ -1,16 +1,21 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { AISettingsModal, type SettingsTab } from './components/AISettingsModal';
+import { ArmoryDrawer } from './components/ArmoryDrawer';
+import { ArmoryModal } from './components/ArmoryModal';
 import { BottomConfigurator } from './components/BottomConfigurator';
 import { DriveHud } from './components/DriveHud';
 import { GarageDrawer } from './components/GarageDrawer';
 import { GarageModal } from './components/GarageModal';
 import { GlbAcquisitionModal } from './components/GlbAcquisitionModal';
+import { GunHud } from './components/GunHud';
 import { InspectionOverlays } from './components/InspectionOverlays';
 import { TopHeader } from './components/TopHeader';
 import { VehicleHud } from './components/VehicleHud';
+import { GUN_CATALOG, findGun } from './data/gunCatalog';
 import { normalizeOfficialPaint } from './data/oemPaintLibrary';
 import { VEHICLE_CATALOG } from './data/vehicleCatalog';
 import { DRIVE_ENVIRONMENT_PRESETS } from './engine/physics/DriveSimulator';
+import { GunShowroomScene } from './engine/GunShowroomScene';
 import { ShowroomScene, type VehicleLoadedInfo } from './engine/ShowroomScene';
 import {
   classifyVehicleOffline,
@@ -28,6 +33,7 @@ import {
   type StoredVehicleThumbnail,
 } from './services/glbStorageService';
 import { loadTextTo3DConfig, saveTextTo3DConfig } from './services/TextTo3DService';
+import { getSetting, setSetting } from './services/desktopVault';
 import {
   isDesktop,
   onDesktopEvent,
@@ -43,6 +49,7 @@ import type {
   AIProviderConfig,
   CurvatureVisualMode,
   DigitalDriveControlKey,
+  DomainMode,
   DriveCameraMode,
   DriveControlsInput,
   DriveEnvironmentId,
@@ -51,6 +58,7 @@ import type {
   DriveWeatherId,
   ExplodedMicroNode,
   GlbVariant,
+  GunSpec,
   ShowroomCameraPreset,
   StudioRigId,
   SubAssemblyKey,
@@ -63,10 +71,12 @@ import type {
   XRaySubsystem,
   XRayVisualStyle,
 } from './types/vehicle';
+import { isGunSpec } from './types/vehicle';
 
 const CUSTOM_VEHICLES_KEY = 'atelier_motor_custom_vehicles_v1';
 const SHINE_MODE_KEY = 'atelier_motor_shine_mode_v1';
 const FAVORITES_KEY = 'atelier_motor_favorites_v1';
+const DOMAIN_MODE_KEY = 'atelier_motor_domain_mode_v1';
 
 function loadPersistedFavorites(): string[] {
   try {
@@ -232,6 +242,18 @@ export default function App() {
       : initialCatalog.current
   );
   const [selectedVehicle, setSelectedVehicle] = useState<VehicleSpec>(initial.current.vehicle);
+  const [domainMode, setDomainMode] = useState<DomainMode>(() => {
+    try {
+      const saved = localStorage.getItem(DOMAIN_MODE_KEY);
+      if (saved === 'gun') return 'gun';
+    } catch {
+      // ignore storage errors
+    }
+    return 'vehicle';
+  });
+  const [selectedGunId, setSelectedGunId] = useState<string>(GUN_CATALOG[0].id);
+  const [gunFinishByGun, setGunFinishByGun] = useState<Record<string, number>>({});
+  const [rangeActive, setRangeActive] = useState<boolean>(false);
   const [paintIndex, setPaintIndex] = useState<number>(initial.current.paintIndex);
   const [trimIndex, setTrimIndex] = useState<number>(initial.current.trimIndex);
   const [activeCategory, setActiveCategory] = useState<VehicleCategory>('all');
@@ -277,6 +299,7 @@ export default function App() {
   const [turntable] = useState<boolean>(true);
   const [drawerOpen, setDrawerOpen] = useState<boolean>(false);
   const [garageOpen, setGarageOpen] = useState<boolean>(false);
+  const [armoryOpen, setArmoryOpen] = useState<boolean>(false);
   const [favoriteIds, setFavoriteIds] = useState<string[]>(() => loadPersistedFavorites());
   const [paintIndexByVehicle, setPaintIndexByVehicle] = useState<Record<string, number>>(() => ({
     [initial.current.vehicle.id]: initial.current.paintIndex,
@@ -341,6 +364,32 @@ export default function App() {
     void listVehicleThumbnails().then(setThumbnailsByVehicle);
   }, [refreshVariants]);
 
+  // Restore the global Vehicle|Gun mode and shine state from SQLite (localStorage fallback).
+  useEffect(() => {
+    let cancelled = false;
+    void (async () => {
+      const [persistedMode, persistedShine] = await Promise.all([
+        getSetting('activeDomainMode'),
+        getSetting('shineEnabled'),
+      ]);
+      if (cancelled) return;
+      if (persistedMode === 'gun' || persistedMode === 'vehicle') {
+        setDomainMode(persistedMode);
+        try {
+          localStorage.setItem(DOMAIN_MODE_KEY, persistedMode);
+        } catch {
+          // ignore
+        }
+      }
+      if (persistedShine === '1' || persistedShine === '0') {
+        setShineMode(persistedShine === '1');
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
   const handleToggleFavorite = useCallback((vehicleId: string) => {
     setFavoriteIds((prev) => {
       const exists = prev.includes(vehicleId);
@@ -389,6 +438,17 @@ export default function App() {
   const activeVariantObj = activeVehicleVariants.find((v) => v.id === activeVariantId) || null;
   const activeCreatorCredit = activeVariantObj?.creatorCredit || selectedVehicle.creatorCredit || null;
 
+  const selectedGun = findGun(selectedGunId);
+  const activeGunVariants = variantsByVehicle[selectedGun.id] || [];
+  const activeGunVariantId =
+    activeVariantByVehicle[selectedGun.id] &&
+    activeGunVariants.some((v) => v.id === activeVariantByVehicle[selectedGun.id])
+      ? activeVariantByVehicle[selectedGun.id]
+      : activeGunVariants[0]?.id ?? null;
+  const activeFinishIndex = gunFinishByGun[selectedGun.id] ?? 0;
+  const activeSpec: VehicleSpec = domainMode === 'gun' ? selectedGun : selectedVehicle;
+  const activeCatalog = domainMode === 'gun' ? GUN_CATALOG : catalog;
+
   const handleToggleShineMode = useCallback(() => {
     setShineMode((prev) => {
       const next = !prev;
@@ -397,6 +457,7 @@ export default function App() {
       } catch {
         // ignore
       }
+      void setSetting('shineEnabled', next ? '1' : '0');
       showToast(
         next
           ? 'Shine ON — High-Gloss Clearcoat & Cinematic Bloom'
@@ -563,6 +624,12 @@ export default function App() {
         return;
       }
 
+      if (message.type === 'driveExit') {
+        setDriving(false);
+        setRangeActive(false);
+        return;
+      }
+
       if (message.type !== 'driveCommand') return;
       const command = message as DriveCommandMessage;
       const payload = (command.payload || {}) as Record<string, unknown>;
@@ -595,14 +662,55 @@ export default function App() {
 
   useEffect(() => {
     if (!isDesktop) return;
+    return onDesktopEvent((message) => {
+      if (message.type !== 'vaultModelCaptured') return;
+      const model = message.model as
+        | { vehicleId?: string; variantId?: string; label?: string; source?: string }
+        | undefined;
+      if (!model?.vehicleId || !model?.variantId) return;
+
+      void refreshVariants().then(() => {
+        setActiveVariantByVehicle((prev) => ({ ...prev, [model.vehicleId!]: model.variantId! }));
+        setGlbVersion((v) => v + 1);
+        setGlbModalOpen(false);
+        showToast(`Captured "${model.label || 'Model'}" into Vault & Showroom`);
+      });
+    });
+  }, [refreshVariants, showToast]);
+
+  useEffect(() => {
+    if (!isDesktop) return;
     setNativeImportVehicleId(selectedVehicle.id);
   }, [selectedVehicle.id]);
 
   useEffect(() => {
     if (!isDesktop) return;
-    setDriveActive(driving);
+    if (rangeActive) {
+      const finish = selectedGun.paints[activeFinishIndex] || selectedGun.paints[0];
+      setDriveActive(driving, {
+        mode: 'range',
+        weaponId: selectedGun.id,
+        variantId: activeGunVariantId ?? '',
+        paintHex: finish?.hex ?? '',
+        caliber: selectedGun.caliber,
+        capacity: selectedGun.capacity,
+        fireRateRpm: selectedGun.fireRateRpm,
+        shineMode,
+      });
+    } else {
+      const paint = selectedVehicle.paints[paintIndex] || selectedVehicle.paints[0];
+      setDriveActive(driving, {
+        vehicleId: selectedVehicle.id,
+        variantId: activeVariantId ?? '',
+        paintHex: paint?.hex ?? '',
+        mapId: driveEnvironment,
+        weather: driveWeather,
+        driveMode,
+        shineMode,
+      });
+    }
     if (!driving) sendRumble(0, 0);
-  }, [driving]);
+  }, [driving, rangeActive]);
 
   const handleTelemetry = useCallback((next: DriveTelemetry) => {
     setTelemetry(next);
@@ -650,6 +758,70 @@ export default function App() {
       }
     },
     [catalog, selectedVehicle.id, handleSelectVehicle]
+  );
+
+  const handleDomainModeChange = useCallback(
+    (mode: DomainMode) => {
+      if (mode === domainMode) return;
+      setDomainMode(mode);
+      setDriving(false);
+      setRangeActive(false);
+      setGarageOpen(false);
+      setDrawerOpen(false);
+      setSelectedPartKey(null);
+      setIsolatePartKey(null);
+      try {
+        localStorage.setItem(DOMAIN_MODE_KEY, mode);
+      } catch {
+        // ignore storage errors
+      }
+      void setSetting('activeDomainMode', mode);
+      showToast(mode === 'gun' ? 'Gun Mode — Armory & Firing Range' : 'Vehicle Mode — Garage & Drive');
+    },
+    [domainMode, showToast]
+  );
+
+  const handleSelectGun = useCallback((gun: GunSpec) => {
+    setSelectedGunId(gun.id);
+    setDriving(false);
+    setRangeActive(false);
+    setViewMode('showcase');
+    setExploded(false);
+    setCameraPreset('gun34');
+    setCameraPresetSignal((n) => n + 1);
+  }, []);
+
+  const handleCycleGun = useCallback(
+    (dir: number) => {
+      const idx = GUN_CATALOG.findIndex((g) => g.id === selectedGun.id);
+      const next = GUN_CATALOG[(idx + dir + GUN_CATALOG.length) % GUN_CATALOG.length];
+      handleSelectGun(next);
+    },
+    [selectedGun, handleSelectGun]
+  );
+
+  const handleSelectGunFinish = useCallback((gunId: string, finishIdx: number) => {
+    setGunFinishByGun((prev) => ({ ...prev, [gunId]: finishIdx }));
+  }, []);
+
+  const handleFireRange = useCallback(
+    (gun?: GunSpec, finishIdx?: number) => {
+      if (gun) setSelectedGunId(gun.id);
+      if (typeof finishIdx === 'number') {
+        setGunFinishByGun((prev) => ({ ...prev, [gun?.id ?? selectedGunId]: finishIdx }));
+      }
+      setArmoryOpen(false);
+      setExploded(false);
+      setViewMode('showcase');
+      setRangeActive(true);
+      setDriving(true);
+      showToast(
+        isDesktop
+          ? 'Entering Firing Range — Left Click / RT to Fire · ESC to Exit'
+          : 'Firing Range needs the desktop app — run the Windows build for live DX12 shooting.'
+      );
+    },
+    [selectedGunId, showToast]
   );
 
   const cycleVehicle = useCallback(
@@ -865,7 +1037,21 @@ export default function App() {
   return (
     <main className="relative w-screen h-screen overflow-hidden bg-[#0b0e14]">
       {/* Full-Viewport Three.js 3D Showroom & 5-World Driving Canvas */}
-      <ShowroomScene
+      {domainMode === 'gun' && !driving ? (
+        <GunShowroomScene
+          spec={selectedGun}
+          finishIndex={activeFinishIndex}
+          glbVersion={glbVersion}
+          activeVariantId={activeGunVariantId}
+          viewMode={viewMode}
+          cameraPreset={cameraPreset}
+          cameraPresetSignal={cameraPresetSignal}
+          exploded={exploded}
+          explodeAmount={explodeAmount}
+          shineMode={shineMode}
+        />
+      ) : (
+        <ShowroomScene
         vehicle={selectedVehicle}
         paintIndex={paintIndex}
         trimIndex={trimIndex}
@@ -913,14 +1099,15 @@ export default function App() {
         onVehicleLoaded={setLoadedInfo}
         onThumbnailCaptured={handleThumbnailCaptured}
         onDropGlbFiles={(files) => void handleDropGlbFiles(files)}
-      />
+        />
+      )}
 
       {/* Showroom Overlay UI */}
       {!driving && (
         <>
           <TopHeader
-            catalog={catalog}
-            activeVehicle={selectedVehicle}
+            catalog={activeCatalog}
+            activeVehicle={activeSpec}
             activeCategory={activeCategory}
             viewMode={viewMode}
             exploded={exploded}
@@ -928,12 +1115,19 @@ export default function App() {
             isGenerating={isGenerating}
             aiConfig={aiConfig}
             variantsByVehicle={variantsByVehicle}
+            domainMode={domainMode}
+            onDomainModeChange={handleDomainModeChange}
             onOpenDrawer={() => setDrawerOpen(true)}
-            onOpenGarage={() => setGarageOpen(true)}
-            onSelectVehicle={handleSelectVehicle}
+            onOpenGarage={() => {
+              if (domainMode === 'gun') setArmoryOpen(true);
+              else setGarageOpen(true);
+            }}
+            onSelectVehicle={(spec) =>
+              isGunSpec(spec) ? handleSelectGun(spec) : handleSelectVehicle(spec)
+            }
             onBuildCustom={handleBuildCustom}
             onOpenGlbModal={(q) => {
-              setGlbInitialQuery(q || selectedVehicle.name);
+              setGlbInitialQuery(q || activeSpec.name);
               setGlbModalOpen(true);
             }}
             onViewModeChange={(mode) => {
@@ -972,7 +1166,24 @@ export default function App() {
             }}
           />
 
-          <GarageDrawer
+          {domainMode === 'gun' ? (
+            <ArmoryDrawer
+              open={drawerOpen}
+              guns={GUN_CATALOG}
+              activeGun={selectedGun}
+              finishIndex={activeFinishIndex}
+              onClose={() => setDrawerOpen(false)}
+              domainMode={domainMode}
+              onDomainModeChange={handleDomainModeChange}
+              onSelectGun={handleSelectGun}
+              onSelectFinish={(idx) => handleSelectGunFinish(selectedGun.id, idx)}
+              onOpenAddGlb={() => {
+                setGlbInitialQuery(selectedGun.name);
+                setGlbModalOpen(true);
+              }}
+            />
+          ) : (
+            <GarageDrawer
             open={drawerOpen}
             catalog={catalog}
             vehicle={selectedVehicle}
@@ -996,7 +1207,15 @@ export default function App() {
               setGlbModalOpen(true);
             }}
           />
+          )}
 
+          {domainMode === 'gun' ? (
+            <GunHud
+              gun={selectedGun}
+              finishName={(selectedGun.paints[activeFinishIndex] || selectedGun.paints[0])?.name ?? ''}
+            />
+          ) : (
+            <>
           <VehicleHud vehicle={selectedVehicle} trimIndex={trimIndex} />
 
           <InspectionOverlays
@@ -1072,8 +1291,11 @@ export default function App() {
             onChangeXrayAxis={setXrayAxis}
             onChangeXrayStyle={setXrayStyle}
           />
+            </>
+          )}
 
           <BottomConfigurator
+            domainMode={domainMode}
             studioRig={studioRig}
             cameraPreset={cameraPreset}
             showcaseLights={showcaseLights}
@@ -1093,15 +1315,19 @@ export default function App() {
               setCameraPresetSignal((n) => n + 1);
             }}
             onToggleShowcaseLights={() => setShowcaseLights((v) => !v)}
-            onPrevVehicle={() => cycleVehicle(-1)}
-            onNextVehicle={() => cycleVehicle(1)}
+            onPrevVehicle={() => (domainMode === 'gun' ? handleCycleGun(-1) : cycleVehicle(-1))}
+            onNextVehicle={() => (domainMode === 'gun' ? handleCycleGun(1) : cycleVehicle(1))}
             onResetCamera={() => {
-              setCameraPreset('front34');
+              setCameraPreset(domainMode === 'gun' ? 'gun34' : 'front34');
               setCameraPresetSignal((n) => n + 1);
-              showToast('Camera reset to Front 3/4');
+              showToast(domainMode === 'gun' ? 'Camera reset to 3/4 Profile' : 'Camera reset to Front 3/4');
             }}
             onShare={handleShare}
             onDriveIt={() => {
+              if (domainMode === 'gun') {
+                handleFireRange();
+                return;
+              }
               setDrawerOpen(false);
               setExplodeAutoPlay(false);
               setExploded(false);
@@ -1118,7 +1344,7 @@ export default function App() {
       )}
 
       {/* Multi-Environment Driving Mode HUD + Mobile Touch Pedals */}
-      {driving && (
+      {driving && !rangeActive && (
         <DriveHud
           vehicle={selectedVehicle}
           trimIndex={trimIndex}
@@ -1170,6 +1396,46 @@ export default function App() {
         />
       )}
 
+      {/* Web fallback for the native DX12 Firing Range */}
+      {driving && rangeActive && !isDesktop && (
+        <div className="fixed inset-0 z-40 flex items-center justify-center bg-[#070a10]/92 backdrop-blur-md px-6">
+          <div className="max-w-md w-full rounded-2xl border border-amber-400/30 bg-[#0c111a]/95 p-6 text-center">
+            <div className="text-[10px] font-black uppercase tracking-[0.2em] text-amber-400">
+              {selectedGun.make} · {selectedGun.caliber}
+            </div>
+            <h2 className="font-display font-black text-2xl text-white mt-1">{selectedGun.name}</h2>
+            <p className="text-sm text-slate-400 mt-2 leading-relaxed">
+              The live firing range runs on the native DirectX 12 engine inside the Windows desktop app.
+              Launch the desktop build to shoot the 25 / 50 / 100 m steel gongs.
+            </p>
+            <div className="mt-4 grid grid-cols-3 gap-2 font-mono-num text-xs">
+              <div className="rounded-lg bg-white/5 py-2">
+                <div className="text-slate-500 text-[9px] uppercase">Ammo</div>
+                <div className="text-white font-bold">{selectedGun.capacity} / {selectedGun.capacity}</div>
+              </div>
+              <div className="rounded-lg bg-white/5 py-2">
+                <div className="text-slate-500 text-[9px] uppercase">RPM</div>
+                <div className="text-white font-bold">{selectedGun.fireRateRpm}</div>
+              </div>
+              <div className="rounded-lg bg-white/5 py-2">
+                <div className="text-slate-500 text-[9px] uppercase">Muzzle</div>
+                <div className="text-white font-bold">{selectedGun.muzzleVelocity} m/s</div>
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={() => {
+                setDriving(false);
+                setRangeActive(false);
+              }}
+              className="mt-5 h-10 px-5 rounded-lg bg-amber-400 hover:bg-amber-300 text-slate-950 text-xs font-black uppercase tracking-widest cursor-pointer"
+            >
+              Return to Armory
+            </button>
+          </div>
+        </div>
+      )}
+
       {/* Forza Horizon-Style Full-Screen Visual Garage Gallery Modal */}
       <GarageModal
         open={garageOpen}
@@ -1204,16 +1470,43 @@ export default function App() {
         }}
       />
 
+      {/* Forza-Style Full-Screen Visual Armory Gallery Modal (Gun Mode) */}
+      <ArmoryModal
+        open={armoryOpen}
+        catalog={GUN_CATALOG}
+        activeGun={selectedGun}
+        activeFinishIndex={activeFinishIndex}
+        finishIndexByGun={gunFinishByGun}
+        variantsByVehicle={variantsByVehicle}
+        favoriteIds={favoriteIds}
+        onClose={() => setArmoryOpen(false)}
+        onToggleFavorite={handleToggleFavorite}
+        onSelectFinish={handleSelectGunFinish}
+        onSelectAndEnterShowroom={(gun, finishIdx) => {
+          handleSelectGun(gun);
+          if (typeof finishIdx === 'number') handleSelectGunFinish(gun.id, finishIdx);
+          setArmoryOpen(false);
+          showToast(`Loaded ${gun.name} into Showroom`);
+        }}
+        onFireRange={(gun, finishIdx) => handleFireRange(gun, finishIdx)}
+        onAttachGlb={(gun) => {
+          setSelectedGunId(gun.id);
+          setArmoryOpen(false);
+          setGlbInitialQuery(gun.name);
+          setGlbModalOpen(true);
+        }}
+      />
+
       {/* 4-Source @glb Multi-Variant & Creator Studio Acquisition Modal */}
       <GlbAcquisitionModal
         open={glbModalOpen}
-        vehicle={selectedVehicle}
-        catalog={catalog}
+        vehicle={activeSpec}
+        catalog={activeCatalog}
         aiConfig={aiConfig}
         initialQuery={glbInitialQuery}
         textTo3DConfig={textTo3DConfig}
-        variants={activeVehicleVariants}
-        activeVariantId={activeVariantId}
+        variants={domainMode === 'gun' ? activeGunVariants : activeVehicleVariants}
+        activeVariantId={domainMode === 'gun' ? activeGunVariantId : activeVariantId}
         onClose={() => setGlbModalOpen(false)}
         onGlbAttached={async (vehicleId, msg, newVariantId) => {
           await refreshVariants();

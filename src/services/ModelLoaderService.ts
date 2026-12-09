@@ -37,7 +37,12 @@ const MATERIAL_TEXTURE_KEYS = [
  */
 export function yieldToMainThread(): Promise<void> {
   return new Promise((resolve) => {
-    if (typeof window !== 'undefined' && typeof window.requestAnimationFrame === 'function') {
+    if (
+      typeof window !== 'undefined' &&
+      typeof window.requestAnimationFrame === 'function' &&
+      typeof document !== 'undefined' &&
+      !document.hidden
+    ) {
       window.requestAnimationFrame(() => {
         window.setTimeout(resolve, 0);
       });

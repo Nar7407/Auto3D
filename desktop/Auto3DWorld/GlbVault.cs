@@ -15,10 +15,11 @@ public sealed record VaultModel(
     string RelPath,
     long SizeBytes,
     string Source,
-    string CreatedAt)
+    string CreatedAt,
+    string Kind = "vehicle")
 {
     public string Url =>
-        $"https://auto3d.local/__vault/{string.Join("/", RelPath.Split('/').Select(Uri.EscapeDataString))}";
+        $"https://vault.auto3d.local/{string.Join("/", RelPath.Split('/').Select(Uri.EscapeDataString))}";
 }
 
 public sealed class GlbVault
@@ -29,6 +30,7 @@ public sealed class GlbVault
         public required string FileName { get; init; }
         public required string? Label { get; init; }
         public required string Source { get; init; }
+        public required string Kind { get; init; }
         public required string PartPath { get; init; }
         public long Bytes { get; set; }
     }
@@ -69,8 +71,50 @@ public sealed class GlbVault
               created_at  TEXT NOT NULL
             );
             CREATE INDEX IF NOT EXISTS idx_models_vehicle ON models(vehicle_id);
+            CREATE TABLE IF NOT EXISTS settings (
+              key    TEXT PRIMARY KEY,
+              value  TEXT NOT NULL
+            );
             """;
         cmd.ExecuteNonQuery();
+
+        // Additive migration for vaults created before the Vehicle|Gun discriminator.
+        using var hasKind = conn.CreateCommand();
+        hasKind.CommandText = "SELECT COUNT(1) FROM pragma_table_info('models') WHERE name = 'kind'";
+        if (Convert.ToInt64(hasKind.ExecuteScalar()) == 0)
+        {
+            using var alter = conn.CreateCommand();
+            alter.CommandText = "ALTER TABLE models ADD COLUMN kind TEXT NOT NULL DEFAULT 'vehicle'";
+            alter.ExecuteNonQuery();
+        }
+    }
+
+    public Task<string?> GetSettingAsync(string key)
+    {
+        return Task.Run(() =>
+        {
+            using var conn = Open();
+            using var cmd = conn.CreateCommand();
+            cmd.CommandText = "SELECT value FROM settings WHERE key = $key";
+            cmd.Parameters.AddWithValue("$key", key);
+            return cmd.ExecuteScalar() as string;
+        });
+    }
+
+    public Task SetSettingAsync(string key, string value)
+    {
+        return Task.Run(() =>
+        {
+            using var conn = Open();
+            using var cmd = conn.CreateCommand();
+            cmd.CommandText = """
+                INSERT INTO settings (key, value) VALUES ($key, $value)
+                ON CONFLICT(key) DO UPDATE SET value = excluded.value
+                """;
+            cmd.Parameters.AddWithValue("$key", key);
+            cmd.Parameters.AddWithValue("$value", value);
+            cmd.ExecuteNonQuery();
+        });
     }
 
     public Task<List<VaultModel>> ImportFilesAsync(string vehicleId)
@@ -166,12 +210,12 @@ public sealed class GlbVault
         return results;
     }
 
-    public Task<VaultModel> ImportPathAsync(string sourcePath, string vehicleId, string source)
+    public Task<VaultModel> ImportPathAsync(string sourcePath, string vehicleId, string source, string? label = null, string kind = "vehicle")
     {
-        return Task.Run(() => ImportPath(sourcePath, vehicleId, source, label: null));
+        return Task.Run(() => ImportPath(sourcePath, vehicleId, source, label, kind));
     }
 
-    private VaultModel ImportPath(string sourcePath, string vehicleId, string source, string? label)
+    private VaultModel ImportPath(string sourcePath, string vehicleId, string source, string? label, string kind = "vehicle")
     {
         var fileName = Path.GetFileName(sourcePath);
         if (!IsModelFile(fileName))
@@ -189,10 +233,11 @@ public sealed class GlbVault
 
         var relPath = $"{vehicle}/{Path.GetFileName(destination)}";
         var info = new FileInfo(destination);
-        return Insert(vehicle, variantId, label ?? LabelFromFileName(fileName), fileName, relPath, info.Length, source);
+        var normalizedKind = kind == "gun" ? "gun" : "vehicle";
+        return Insert(vehicle, variantId, label ?? LabelFromFileName(fileName), fileName, relPath, info.Length, source, normalizedKind);
     }
 
-    public string BeginWrite(string vehicleId, string fileName, string? label, string source)
+    public string BeginWrite(string vehicleId, string fileName, string? label, string source, string kind = "vehicle")
     {
         if (!IsModelFile(fileName))
         {
@@ -212,6 +257,7 @@ public sealed class GlbVault
                 FileName = Path.GetFileName(fileName),
                 Label = label,
                 Source = string.IsNullOrWhiteSpace(source) ? "upload" : source,
+                Kind = kind == "gun" ? "gun" : "vehicle",
                 PartPath = partPath,
             };
         }
@@ -281,7 +327,8 @@ public sealed class GlbVault
             upload.FileName,
             relPath,
             info.Length,
-            upload.Source);
+            upload.Source,
+            upload.Kind);
     }
 
     public void AbortWrite(string uploadId)
@@ -301,7 +348,7 @@ public sealed class GlbVault
         {
             using var conn = Open();
             using var cmd = conn.CreateCommand();
-            cmd.CommandText = "SELECT id, vehicle_id, variant_id, label, file_name, rel_path, size_bytes, source, created_at FROM models ORDER BY created_at ASC, rowid ASC";
+            cmd.CommandText = "SELECT id, vehicle_id, variant_id, label, file_name, rel_path, size_bytes, source, created_at, kind FROM models ORDER BY created_at ASC, rowid ASC";
             using var reader = cmd.ExecuteReader();
             var list = new List<VaultModel>();
             while (reader.Read())
@@ -313,6 +360,42 @@ public sealed class GlbVault
         });
     }
 
+    /// <summary>
+    /// Full path to the .glb the native drive renderer should load. Tries the
+    /// web variant id first, then falls back to the newest model for the vehicle.
+    /// </summary>
+    public string? ResolveDrivePath(string vehicleId, string variantId)
+    {
+        var vehicle = SanitizeSegment(vehicleId, "unmatched");
+        using var conn = Open();
+        string? rel = null;
+
+        if (!string.IsNullOrWhiteSpace(variantId))
+        {
+            using var byVariant = conn.CreateCommand();
+            byVariant.CommandText = "SELECT rel_path FROM models WHERE vehicle_id = $vehicle AND variant_id = $variant LIMIT 1";
+            byVariant.Parameters.AddWithValue("$vehicle", vehicle);
+            byVariant.Parameters.AddWithValue("$variant", variantId);
+            rel = byVariant.ExecuteScalar() as string;
+        }
+
+        if (rel is null)
+        {
+            using var latest = conn.CreateCommand();
+            latest.CommandText = "SELECT rel_path FROM models WHERE vehicle_id = $vehicle ORDER BY created_at DESC, rowid DESC LIMIT 1";
+            latest.Parameters.AddWithValue("$vehicle", vehicle);
+            rel = latest.ExecuteScalar() as string;
+        }
+
+        if (string.IsNullOrEmpty(rel))
+        {
+            return null;
+        }
+
+        var fullPath = Path.Combine(_modelsRoot, rel.Replace('/', Path.DirectorySeparatorChar));
+        return File.Exists(fullPath) ? fullPath : null;
+    }
+
     public Task<VaultModel?> AssignVehicleAsync(string id, string vehicleId)
     {
         var vehicle = SanitizeSegment(vehicleId, "unmatched");
@@ -320,7 +403,7 @@ public sealed class GlbVault
         {
             using var conn = Open();
             using var get = conn.CreateCommand();
-            get.CommandText = "SELECT variant_id, label, file_name, rel_path, size_bytes, source, created_at FROM models WHERE id = $id";
+            get.CommandText = "SELECT variant_id, label, file_name, rel_path, size_bytes, source, created_at, kind FROM models WHERE id = $id";
             get.Parameters.AddWithValue("$id", id);
             using var reader = get.ExecuteReader();
             if (!reader.Read())
@@ -335,11 +418,12 @@ public sealed class GlbVault
             var sizeBytes = reader.GetInt64(4);
             var source = reader.GetString(5);
             var createdAt = reader.GetString(6);
+            var kind = reader.IsDBNull(7) ? "vehicle" : reader.GetString(7);
             reader.Close();
 
             if (string.Equals(relPath.Split('/')[0], vehicle, StringComparison.Ordinal))
             {
-                return new VaultModel(id, vehicle, variantId, label, fileName, relPath, sizeBytes, source, createdAt);
+                return new VaultModel(id, vehicle, variantId, label, fileName, relPath, sizeBytes, source, createdAt, kind);
             }
 
             var newId = $"{vehicle}::{variantId}";
@@ -367,7 +451,7 @@ public sealed class GlbVault
             update.Parameters.AddWithValue("$oldId", id);
             update.ExecuteNonQuery();
 
-            return new VaultModel(newId, vehicle, variantId, label, fileName, newRel, sizeBytes, source, createdAt);
+            return new VaultModel(newId, vehicle, variantId, label, fileName, newRel, sizeBytes, source, createdAt, kind);
         });
     }
 
@@ -499,7 +583,7 @@ public sealed class GlbVault
         return true;
     }
 
-    private VaultModel Insert(string vehicleId, string variantId, string label, string fileName, string relPath, long sizeBytes, string source)
+    private VaultModel Insert(string vehicleId, string variantId, string label, string fileName, string relPath, long sizeBytes, string source, string kind = "vehicle")
     {
         var id = $"{vehicleId}::{variantId}";
         var createdAt = DateTimeOffset.UtcNow.ToString("O");
@@ -507,8 +591,8 @@ public sealed class GlbVault
         using var conn = Open();
         using var cmd = conn.CreateCommand();
         cmd.CommandText = """
-            INSERT INTO models (id, vehicle_id, variant_id, label, file_name, rel_path, size_bytes, source, created_at)
-            VALUES ($id, $vehicle, $variant, $label, $file, $rel, $size, $source, $created)
+            INSERT INTO models (id, vehicle_id, variant_id, label, file_name, rel_path, size_bytes, source, created_at, kind)
+            VALUES ($id, $vehicle, $variant, $label, $file, $rel, $size, $source, $created, $kind)
             """;
         cmd.Parameters.AddWithValue("$id", id);
         cmd.Parameters.AddWithValue("$vehicle", vehicleId);
@@ -519,9 +603,10 @@ public sealed class GlbVault
         cmd.Parameters.AddWithValue("$size", sizeBytes);
         cmd.Parameters.AddWithValue("$source", source);
         cmd.Parameters.AddWithValue("$created", createdAt);
+        cmd.Parameters.AddWithValue("$kind", kind);
         cmd.ExecuteNonQuery();
 
-        return new VaultModel(id, vehicleId, variantId, label, fileName, relPath, sizeBytes, source, createdAt);
+        return new VaultModel(id, vehicleId, variantId, label, fileName, relPath, sizeBytes, source, createdAt, kind);
     }
 
     private SqliteConnection Open()
@@ -545,7 +630,8 @@ public sealed class GlbVault
         reader.GetString(5),
         reader.GetInt64(6),
         reader.GetString(7),
-        reader.GetString(8));
+        reader.GetString(8),
+        reader.IsDBNull(9) ? "vehicle" : reader.GetString(9));
 
     private static bool IsModelFile(string path)
     {
